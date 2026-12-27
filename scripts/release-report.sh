@@ -51,17 +51,46 @@ if [[ -x "${READELF}" ]]; then
     echo "SO: ${SO#${TMP_SO}/} (${SZ} bayt)"
     OUT_PH="$("${READELF}" -Wl "${SO}")"
     echo "${OUT_PH}" | grep -E "LOAD|RELRO"
-    BAD="$(echo "${OUT_PH}" | awk '$1=="LOAD" { a=strtonum($NF); if (a < 16384) print $0 }')"
-    if [[ -n "${BAD}" ]]; then
-      echo "HATA: 16 KB LOAD hizalamasi basarisiz: ${SO}" >&2
-      echo "${BAD}" >&2
+    if ! printf "%s\n" "${OUT_PH}" | python3 -c '
+import sys
+
+so_path = sys.argv[1]
+load_count = 0
+bad_loads = []
+relro_warnings = []
+
+for raw_line in sys.stdin:
+    parts = raw_line.split()
+    if not parts:
+        continue
+    if parts[0] == "LOAD":
+        load_count += 1
+        align = int(parts[-1], 16)
+        if align < 16384:
+            bad_loads.append(raw_line.rstrip())
+    elif parts[0] == "GNU_RELRO" and len(parts) >= 6:
+        vaddr = int(parts[2], 16)
+        memsz = int(parts[5], 16)
+        end_addr = vaddr + memsz
+        if end_addr % 16384 != 0:
+            relro_warnings.append(f"Bilgi — GNU_RELRO sonu 4KB sinirinda (LOAD 16KB OK): {end_addr}")
+
+if load_count == 0 or bad_loads:
+    print(f"HATA: 16 KB LOAD hizalamasi basarisiz: {so_path}", file=sys.stderr)
+    for line in bad_loads:
+        print(line, file=sys.stderr)
+    sys.exit(1)
+
+for w in relro_warnings:
+    print(f"UYARI: {so_path} -> {w}", file=sys.stderr)
+' "${SO}"; then
       exit 1
     fi
-    BAD_RELRO="$(echo "${OUT_PH}" | awk '$1=="GNU_RELRO" { v=strtonum($3); m=strtonum($6); if ((v+m) % 16384 != 0) print "Bilgi — GNU_RELRO sonu 4KB sinirinda (LOAD 16KB OK):", v+m }')"
-    if [[ -n "${BAD_RELRO}" ]]; then
-      echo "UYARI: ${SO} -> ${BAD_RELRO}" >&2
-    fi
   done < <(find "${TMP_SO}" -type f -name "*.so" | sort)
+  if [[ "${SO_COUNT}" -eq 0 ]]; then
+    echo "HATA: APK icinde hic native .so bulunamadi." >&2
+    exit 1
+  fi
   echo "[OK] Toplam ${SO_COUNT} native .so 16 KB LOAD hizalamasi gecti."
 else
   echo "HATA: llvm-readelf bulunamadi (${READELF})" >&2

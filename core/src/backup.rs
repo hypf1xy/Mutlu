@@ -2,10 +2,42 @@ use crate::error::CoreError;
 use crate::model::{LauncherState, SCHEMA_VERSION, decode_and_migrate_state};
 use crate::storage::crc32;
 
+const fn parse_u32_or(raw: Option<&str>, fallback: u32) -> u32 {
+    let Some(s) = raw else {
+        return fallback;
+    };
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return fallback;
+    }
+    let mut acc: u32 = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if !b.is_ascii_digit() {
+            return fallback;
+        }
+        let digit = (b - b'0') as u32;
+        let Some(mul) = acc.checked_mul(10) else {
+            return fallback;
+        };
+        let Some(next) = mul.checked_add(digit) else {
+            return fallback;
+        };
+        acc = next;
+        i += 1;
+    }
+    acc
+}
+
 const BACKUP_MAGIC: &[u8; 4] = b"HLCB";
 const BACKUP_FORMAT_V1: u16 = 1;
 const BACKUP_FORMAT_V2: u16 = 2;
-const CURRENT_LAUNCHER_VERSION_CODE: u32 = 1;
+/// Gradle `defaultConfig.versionCode` ile hizalanan guncel launcher surum kodu.
+/// `MUTLU_VERSION_CODE` ortam degiskeninden okunur; bagimsiz `cargo` testlerinde 8'dir.
+const CURRENT_LAUNCHER_VERSION_CODE: u32 = parse_u32_or(option_env!("MUTLU_VERSION_CODE"), 8);
+/// Mevcut `.lcfg` v2 yedek bicimini okuyabilen en dusuk launcher surum kodu.
+const MIN_BACKUP_READER_VERSION: u32 = 1;
 const HEADER_V1_LEN: usize = 18; // magic(4) + fmt_ver(2) + schema_ver(4) + payload_len(4) + crc32(4)
 const HEADER_V2_LEN: usize = 22; // + min_launcher_ver(4)
 const MAX_BACKUP_BYTES: usize = 8 * 1024 * 1024;
@@ -66,7 +98,7 @@ pub fn export_backup_full(
     out.extend_from_slice(BACKUP_MAGIC);
     out.extend_from_slice(&BACKUP_FORMAT_V2.to_le_bytes());
     out.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
-    out.extend_from_slice(&CURRENT_LAUNCHER_VERSION_CODE.to_le_bytes());
+    out.extend_from_slice(&MIN_BACKUP_READER_VERSION.to_le_bytes());
     out.extend_from_slice(&payload_len.to_le_bytes());
     out.extend_from_slice(&checksum.to_le_bytes());
     out.extend_from_slice(&payload);

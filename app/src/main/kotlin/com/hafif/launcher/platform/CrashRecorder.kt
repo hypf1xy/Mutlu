@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import com.hafif.launcher.R
 import java.io.File
+import java.io.IOException
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.text.SimpleDateFormat
@@ -28,15 +30,17 @@ object CrashRecorder {
                 throwable.printStackTrace(PrintWriter(sw))
                 val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
                 val report = buildString {
-                    appendLine("Zaman: $ts")
+                    appendLine("Time: $ts")
                     appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-                    appendLine("Cihaz: ${Build.MANUFACTURER} ${Build.MODEL}")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
                     appendLine("Thread: ${thread.name}")
                     appendLine()
                     append(sw.toString())
                 }.take(MAX_CHARS)
                 File(appContext.filesDir, FILE_NAME).writeText(report, Charsets.UTF_8)
-            } catch (_: Throwable) {
+            } catch (_: IOException) {
+                // Kayıt hatası asıl çökmeyi gizlemesin.
+            } catch (_: SecurityException) {
                 // Kayıt hatası asıl çökmeyi gizlemesin.
             }
             previous?.uncaughtException(thread, throwable)
@@ -46,7 +50,9 @@ object CrashRecorder {
     fun read(context: Context): String? = try {
         val f = File(context.filesDir, FILE_NAME)
         if (f.exists() && f.length() > 0L) f.readText(Charsets.UTF_8) else null
-    } catch (_: Throwable) {
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
         null
     }
 
@@ -54,13 +60,16 @@ object CrashRecorder {
         try {
             val f = File(context.filesDir, FILE_NAME)
             if (f.exists()) f.delete()
-        } catch (_: Throwable) {
+        } catch (_: IOException) {
+            // Sessizce geç.
+        } catch (_: SecurityException) {
             // Sessizce geç.
         }
     }
 
     fun copyToClipboard(context: Context, text: String) {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return
-        cm.setPrimaryClip(ClipData.newPlainText("Hafif Launcher Crash Log", text))
+        val label = context.getString(R.string.crash_log_clipboard_label)
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 }

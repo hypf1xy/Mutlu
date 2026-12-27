@@ -11,7 +11,9 @@ import android.os.Build
 import com.hafif.launcher.bridge.AppKey
 import com.hafif.launcher.bridge.IconPackIndex
 import com.hafif.launcher.bridge.RustCore
+import java.io.IOException
 import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
 
 data class InstalledIconPack(val packageName: String, val label: String)
 
@@ -105,7 +107,13 @@ class IconPackManager(private val context: Context, private val rustCore: RustCo
                 iconUponName = index.iconUpon,
                 scale = index.scale,
             )
-        } catch (_: Throwable) {
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        } catch (_: Resources.NotFoundException) {
+            null
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
             null
         }
     }
@@ -113,7 +121,7 @@ class IconPackManager(private val context: Context, private val rustCore: RustCo
     private fun readAppFilterXml(packageName: String, res: Resources): String? {
         try {
             return res.assets.open("appfilter.xml").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Throwable) {
+        } catch (_: IOException) {
             // res/xml/appfilter.xml yedek yolu
         }
         @SuppressLint("DiscouragedApi")
@@ -122,7 +130,11 @@ class IconPackManager(private val context: Context, private val rustCore: RustCo
         return try {
             val parser = res.getXml(xmlId)
             parser.use { serializeAppFilter(it) }
-        } catch (_: Throwable) {
+        } catch (_: Resources.NotFoundException) {
+            null
+        } catch (_: XmlPullParserException) {
+            null
+        } catch (_: IOException) {
             null
         }
     }

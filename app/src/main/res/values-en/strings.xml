@@ -69,18 +69,17 @@
     <string name="pref_icon_pack">Icon pack</string>
     <string name="icon_pack_none">Default (system)</string>
     <string name="icon_pack_empty">No compatible icon packs installed.</string>
-    <string name="icon_pack_loaded">%1$d icons mapped</string>
+    <plurals name="icon_pack_loaded">
+        <item quantity="one">%1$d icon mapped</item>
+        <item quantity="other">%1$d icons mapped</item>
+    </plurals>
     <string name="pref_search_bottom">Show search bar at bottom</string>
-    <string name="pref_swipe_down">Swipe down action</string>
-    <string name="swipe_search">Instant search</string>
-    <string name="swipe_notifications">Notification shade</string>
-    <string name="pref_double_tap_lock">Double-tap to lock screen</string>
     <string name="pref_accessibility_status_on">Accessibility service enabled</string>
     <string name="pref_accessibility_status_off">Disabled — optional for screen lock only, reads zero screen content.</string>
     <string name="pref_open_accessibility">Open accessibility settings</string>
     <string name="pref_notifications_hint">Could not expand notifications; switch swipe-down to search or enable the optional service.</string>
     <string name="about_body">Fully offline, zero ads, zero analytics, zero INTERNET permission. Built from scratch with a thin Jetpack Compose (Material 3) shell and a Rust core (JNI 0.22 + Postcard).</string>
-    <string name="about_version">Version: 0.8.0 (GPL-3.0-or-later)</string>
+    <string name="about_version">Version: 0.8.1 (GPL-3.0-or-later)</string>
     <string name="about_open_home_settings">Open default home settings</string>
     <string name="back">Back</string>
     <string name="drawer_suggested">Suggested</string>
@@ -96,7 +95,6 @@
     <string name="widget_bind_denied">Widget bind permission denied.</string>
     <string name="workspace_menu_title">Home Screen</string>
     <string name="notif_service_label">Mutlu — Notification Dots</string>
-    <string name="pref_notification_dots">Show notification dots</string>
     <string name="pref_notif_status_on">Notification access enabled (dot only; content is never read).</string>
     <string name="pref_notif_status_off">Off — optional. For sideloaded APKs, enable App info → ⋮ → Allow restricted settings first.</string>
     <string name="pref_open_notif_settings">Open notification access settings</string>
@@ -104,7 +102,10 @@
     <string name="settings_backup_sub">Local .lcfg backup (version header + CRC-32)</string>
     <string name="backup_export">Export backup (.lcfg)</string>
     <string name="backup_import">Restore backup (.lcfg)</string>
-    <string name="backup_export_ok">Backup saved (%1$d bytes)</string>
+    <plurals name="backup_export_ok">
+        <item quantity="one">Backup saved (%1$d byte)</item>
+        <item quantity="other">Backup saved (%1$d bytes)</item>
+    </plurals>
     <string name="backup_import_ok">Backup restored successfully</string>
     <string name="backup_hint">Backups are saved only to the folder you pick on this device; nothing is uploaded.</string>
     <string name="shape_hexagon">Hexagon</string>
@@ -232,6 +233,7 @@
     <string name="crash_log_copied">Crash log copied</string>
     <string name="crash_log_copy">Copy</string>
     <string name="crash_log_clear">Clear</string>
+    <string name="crash_log_clipboard_label">Mutlu Crash Log</string>
     <string name="state_recovered_backup">Layout recovered from backup</string>
     <string name="state_preserved_corrupt">State file could not be read; corrupt copy was preserved. You can restore from backup.</string>
     <string name="state_newer_schema">This state belongs to a newer version; file is protected read-only to prevent data loss.</string>
@@ -297,4 +299,5 @@
     <string name="private_space_unlocked">Private space unlocked</string>
     <string name="private_space_unlock_btn">Unlock</string>
     <string name="private_space_lock_btn">Lock</string>
+    <string name="backup_import_too_large">Backup file is too large (max 8 MiB).</string>
 </resources>

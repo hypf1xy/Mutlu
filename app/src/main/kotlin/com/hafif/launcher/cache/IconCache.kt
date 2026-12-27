@@ -24,6 +24,7 @@ import com.hafif.launcher.bridge.IconShape
 import com.hafif.launcher.platform.LoadedIconPack
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
@@ -173,7 +174,9 @@ class IconCache(context: Context) {
         val nextSig = config.signature
         val prevSig = try {
             if (sigFile.exists()) sigFile.readText().trim() else null
-        } catch (_: Throwable) {
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
             null
         }
         renderConfig = config
@@ -185,7 +188,9 @@ class IconCache(context: Context) {
         }
         try {
             sigFile.writeText(nextSig)
-        } catch (_: Throwable) {
+        } catch (_: IOException) {
+            // Disk salt okunur olsa da RAM önbelleği çalışmaya devam eder.
+        } catch (_: SecurityException) {
             // Disk salt okunur olsa da RAM önbelleği çalışmaya devam eder.
         }
     }
@@ -424,7 +429,9 @@ class IconCache(context: Context) {
             }
             FileOutputStream(file).use { out -> bitmap.compress(fmt, 80, out) }
             if (isNew) diskCount.incrementAndGet()
-        } catch (_: Throwable) {
+        } catch (_: IOException) {
+            // RAM cache yeterli.
+        } catch (_: SecurityException) {
             // RAM cache yeterli.
         }
     }

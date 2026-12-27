@@ -98,7 +98,7 @@ import com.hafif.launcher.ui.components.LauncherIcons
 import com.hafif.launcher.ui.components.LocalIconStyle
 import com.hafif.launcher.ui.components.rememberAppIconBitmap
 import com.hafif.launcher.ui.components.rememberPressScaleAnimatable
-import com.hafif.launcher.ui.components.rememberSwipeUpModifier
+import com.hafif.launcher.ui.components.swipeUpGesture
 import java.text.Collator
 import java.util.Locale
 import kotlin.math.min
@@ -136,7 +136,7 @@ internal fun resolveFolderShape(shape: FolderShape, iconShape: IconShape): Shape
     }
 }
 
-private fun sortFolderEntries(
+internal fun sortFolderEntries(
     entries: List<AppCatalogEntry>,
     sortMode: FolderSortMode,
     usageByKey: Map<String, Double>,
@@ -180,7 +180,7 @@ fun FolderIconTile(
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressScale = rememberPressScaleAnimatable(interactionSource)
-    val swipeUpMod = rememberSwipeUpModifier(onSwipeUp)
+    val swipeUpMod = Modifier.swipeUpGesture(onSwipeUp)
     val gridMax = if (effectivePreview == FolderPreviewStyle.Grid3x3) 9 else 4
     val previewApps = folder.apps.take(gridMax).mapNotNull { appsByKey[it.stableId] }
     val coverApp = if (effectivePreview == FolderPreviewStyle.Cover) previewApps.firstOrNull() else null

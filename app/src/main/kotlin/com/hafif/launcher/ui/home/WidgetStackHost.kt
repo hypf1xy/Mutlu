@@ -170,6 +170,37 @@ fun WidgetStackHost(
     }
 }
 
+internal fun moveWidgetSlot(
+    widgets: List<WidgetSlot>,
+    activeIndex: Int,
+    fromIndex: Int,
+    toIndex: Int,
+): Pair<List<WidgetSlot>, Int> {
+    if (fromIndex !in widgets.indices || toIndex !in widgets.indices || fromIndex == toIndex) {
+        return widgets to activeIndex.coerceIn(0, (widgets.size - 1).coerceAtLeast(0))
+    }
+    val list = widgets.toMutableList()
+    val tmp = list[toIndex]
+    list[toIndex] = list[fromIndex]
+    list[fromIndex] = tmp
+    val nextActive = when (activeIndex) {
+        fromIndex -> toIndex
+        toIndex -> fromIndex
+        else -> activeIndex
+    }
+    return list to nextActive
+}
+
+internal fun removeWidgetSlot(
+    widgets: List<WidgetSlot>,
+    activeIndex: Int,
+    widgetId: Int,
+): Pair<List<WidgetSlot>, Int> {
+    val list = widgets.filterNot { it.widgetId == widgetId }
+    val nextActive = activeIndex.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+    return list to nextActive
+}
+
 @Composable
 fun WidgetStackEditorDialog(
     widgets: List<WidgetSlot>,
@@ -212,34 +243,26 @@ fun WidgetStackEditorDialog(
                                 contentPadding = PaddingValues(horizontal = 4.dp),
                                 enabled = idx > 0,
                                 onClick = {
-                                    val list = ordered.value.toMutableList()
-                                    val tmp = list[idx - 1]
-                                    list[idx - 1] = list[idx]
-                                    list[idx] = tmp
-                                    ordered.value = list
-                                    if (defaultIdx.intValue == idx) defaultIdx.intValue = idx - 1
-                                    else if (defaultIdx.intValue == idx - 1) defaultIdx.intValue = idx
+                                    val (nextList, nextActive) = moveWidgetSlot(ordered.value, defaultIdx.intValue, idx, idx - 1)
+                                    ordered.value = nextList
+                                    defaultIdx.intValue = nextActive
                                 },
                             ) { Text("▲") }
                             TextButton(
                                 contentPadding = PaddingValues(horizontal = 4.dp),
                                 enabled = idx < ordered.value.lastIndex,
                                 onClick = {
-                                    val list = ordered.value.toMutableList()
-                                    val tmp = list[idx + 1]
-                                    list[idx + 1] = list[idx]
-                                    list[idx] = tmp
-                                    ordered.value = list
-                                    if (defaultIdx.intValue == idx) defaultIdx.intValue = idx + 1
-                                    else if (defaultIdx.intValue == idx + 1) defaultIdx.intValue = idx
+                                    val (nextList, nextActive) = moveWidgetSlot(ordered.value, defaultIdx.intValue, idx, idx + 1)
+                                    ordered.value = nextList
+                                    defaultIdx.intValue = nextActive
                                 },
                             ) { Text("▼") }
                             TextButton(
                                 contentPadding = PaddingValues(horizontal = 4.dp),
                                 onClick = {
-                                    val list = ordered.value.filterNot { it.widgetId == slot.widgetId }
-                                    ordered.value = list
-                                    defaultIdx.intValue = defaultIdx.intValue.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+                                    val (nextList, nextActive) = removeWidgetSlot(ordered.value, defaultIdx.intValue, slot.widgetId)
+                                    ordered.value = nextList
+                                    defaultIdx.intValue = nextActive
                                 },
                             ) {
                                 Text("×", color = MaterialTheme.colorScheme.error)

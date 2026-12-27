@@ -69,18 +69,17 @@
     <string name="pref_icon_pack">İkon paketi</string>
     <string name="icon_pack_none">Varsayılan (sistem)</string>
     <string name="icon_pack_empty">Yüklü uyumlu ikon paketi bulunamadı.</string>
-    <string name="icon_pack_loaded">%1$d simge eşleştirildi</string>
+    <plurals name="icon_pack_loaded">
+        <item quantity="one">%1$d simge eşleştirildi</item>
+        <item quantity="other">%1$d simge eşleştirildi</item>
+    </plurals>
     <string name="pref_search_bottom">Arama çubuğunu altta göster</string>
-    <string name="pref_swipe_down">Aşağı kaydırma eylemi</string>
-    <string name="swipe_search">Anında arama</string>
-    <string name="swipe_notifications">Bildirim paneli</string>
-    <string name="pref_double_tap_lock">Çift dokunuşla ekranı kilitle</string>
     <string name="pref_accessibility_status_on">Erişilebilirlik servisi etkin</string>
     <string name="pref_accessibility_status_off">Etkin değil — yalnızca ekran kilidi için isteğe bağlıdır, ekran içeriğini okumaz.</string>
     <string name="pref_open_accessibility">Erişilebilirlik ayarlarını aç</string>
     <string name="pref_notifications_hint">Bildirim paneli açılamadı; aşağı kaydırmayı aramaya alabilir veya isteğe bağlı servisi açabilirsiniz.</string>
     <string name="about_body">Tamamen çevrimdışı, sıfır reklam, sıfır analitik, sıfır INTERNET izni. İnce Jetpack Compose (Material 3) kabuk ve Rust çekirdeği (JNI 0.22 + Postcard) ile sıfırdan geliştirilmiştir.</string>
-    <string name="about_version">Sürüm: 0.8.0 (GPL-3.0-or-later)</string>
+    <string name="about_version">Sürüm: 0.8.1 (GPL-3.0-or-later)</string>
     <string name="about_open_home_settings">Varsayılan ana ekran ayarını aç</string>
     <string name="back">Geri</string>
     <string name="drawer_suggested">Sık kullanılanlar</string>
@@ -96,7 +95,6 @@
     <string name="widget_bind_denied">Widget ekleme izni verilmedi.</string>
     <string name="workspace_menu_title">Ana Ekran</string>
     <string name="notif_service_label">Mutlu — Bildirim Noktaları</string>
-    <string name="pref_notification_dots">Bildirim noktalarını göster</string>
     <string name="pref_notif_status_on">Bildirim erişimi etkin (yalnızca simge noktası; içerik okunmaz).</string>
     <string name="pref_notif_status_off">Kapalı — isteğe bağlıdır. APK elle kurulduysa önce Uygulama bilgisi → ⋮ → Kısıtlı ayarlara izin ver gerekir.</string>
     <string name="pref_open_notif_settings">Bildirim erişimi ayarlarını aç</string>
@@ -104,7 +102,10 @@
     <string name="settings_backup_sub">Yerel .lcfg yedeği (sürüm başlığı + CRC-32)</string>
     <string name="backup_export">Yedeği dışa aktar (.lcfg)</string>
     <string name="backup_import">Yedekten geri yükle (.lcfg)</string>
-    <string name="backup_export_ok">Yedek kaydedildi (%1$d bayt)</string>
+    <plurals name="backup_export_ok">
+        <item quantity="one">Yedek kaydedildi (%1$d bayt)</item>
+        <item quantity="other">Yedek kaydedildi (%1$d bayt)</item>
+    </plurals>
     <string name="backup_import_ok">Yedek başarıyla geri yüklendi</string>
     <string name="backup_hint">Yedek dosyası yalnızca cihazında seçtiğin klasöre kaydedilir; buluta veya ağa gönderilmez.</string>
     <string name="shape_hexagon">Altıgen</string>
@@ -232,6 +233,7 @@
     <string name="crash_log_copied">Çökme kaydı kopyalandı</string>
     <string name="crash_log_copy">Kopyala</string>
     <string name="crash_log_clear">Temizle</string>
+    <string name="crash_log_clipboard_label">Mutlu Çökme Kaydı</string>
     <string name="state_recovered_backup">Düzen yedekten kurtarıldı</string>
     <string name="state_preserved_corrupt">Kayıt dosyası okunamadı; bozuk kopya saklandı. Yedekten geri yükleyebilirsiniz.</string>
     <string name="state_newer_schema">Bu kayıt daha yeni bir sürüme ait; veri kaybını önlemek için dosya korunuyor (salt okunur).</string>
@@ -297,4 +299,5 @@
     <string name="private_space_unlocked">Özel alan açık</string>
     <string name="private_space_unlock_btn">Aç</string>
     <string name="private_space_lock_btn">Kilitle</string>
+    <string name="backup_import_too_large">Yedek dosyası çok büyük (en fazla 8 MiB).</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.hafif.launcher.platform
 
 import android.content.Context
+import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Handler
@@ -44,7 +45,11 @@ class TorchController(context: Context) {
         try {
             cm.registerTorchCallback(cb, mainHandler)
             callback = cb
-        } catch (_: Throwable) {
+        } catch (_: SecurityException) {
+            _isAvailable.value = false
+        } catch (_: IllegalArgumentException) {
+            _isAvailable.value = false
+        } catch (_: RuntimeException) {
             _isAvailable.value = false
         }
     }
@@ -55,7 +60,9 @@ class TorchController(context: Context) {
         callback = null
         try {
             cm.unregisterTorchCallback(cb)
-        } catch (_: Throwable) {
+        } catch (_: IllegalArgumentException) {
+            // Güvenli kapanış.
+        } catch (_: RuntimeException) {
             // Güvenli kapanış.
         }
     }
@@ -68,7 +75,13 @@ class TorchController(context: Context) {
             cm.setTorchMode(id, next)
             _isOn.value = next
             true
-        } catch (_: Throwable) {
+        } catch (_: CameraAccessException) {
+            _isAvailable.value = false
+            false
+        } catch (_: SecurityException) {
+            _isAvailable.value = false
+            false
+        } catch (_: IllegalArgumentException) {
             _isAvailable.value = false
             false
         }
@@ -87,7 +100,11 @@ class TorchController(context: Context) {
                 if (fallback == null) fallback = id
             }
             fallback
-        } catch (_: Throwable) {
+        } catch (_: CameraAccessException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
     }

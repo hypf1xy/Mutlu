@@ -102,14 +102,14 @@ internal fun rememberPressScaleAnimatable(interactionSource: MutableInteractionS
 }
 
 @Composable
-internal fun rememberSwipeUpModifier(onSwipeUp: (() -> Unit)?): Modifier {
+internal fun Modifier.swipeUpGesture(onSwipeUp: (() -> Unit)?): Modifier {
     val haptics = LocalHapticFeedback.current
     val currentHandler by rememberUpdatedState(onSwipeUp)
     val enabled = onSwipeUp != null
     return if (!enabled) {
-        Modifier
+        this
     } else {
-        Modifier.pointerInput(Unit) {
+        this.pointerInput(Unit) {
             val thresholdPx = 44.dp.toPx()
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -187,7 +187,7 @@ fun AppIconTile(
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressScale = rememberPressScaleAnimatable(interactionSource)
-    val swipeUpMod = rememberSwipeUpModifier(onSwipeUp)
+    val swipeUpMod = Modifier.swipeUpGesture(onSwipeUp)
 
     val bitmap = rememberAppIconBitmap(
         key = entry.key,

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Mutlu intentionally ships arm64-v8a-only release APKs to stay under ~4.2 MiB; x86_64 is included in debug builds. -->
+    <issue id="ChromeOsAbiSupport" severity="ignore" />
+</lint>

@@ -39,8 +39,8 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: core/Cargo.toml
-          config: core/deny.toml
           command: check advisories bans licenses sources
+          arguments: --locked
 
   android:
     runs-on: ubuntu-latest
@@ -65,15 +65,14 @@ jobs:
             "platforms;android-37.1" \
             "build-tools;37.0.0" \
             "ndk;${NDK_VERSION}"
+          NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          test -d "${NDK_HOME}/toolchains/llvm/prebuilt"
+          echo "ANDROID_NDK_HOME=${NDK_HOME}" >> "${GITHUB_ENV}"
       - name: cargo-ndk kur
         run: cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
       - name: Debug derleme + JVM test + Lint + R8 Config Analizi + Release
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
         run: |
           chmod +x scripts/build-rust.sh scripts/release-report.sh gradlew
           ./gradlew assembleDebug testDebugUnitTest lintDebug :app:analyzeReleaseR8Config assembleRelease -PrustReleaseAbis=arm64-v8a
       - name: Release APK boyut, izin ve 16 KB kontrolü
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
         run: ./scripts/release-report.sh

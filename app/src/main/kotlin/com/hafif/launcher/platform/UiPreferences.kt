@@ -185,50 +185,73 @@ class UiPreferences(context: Context) {
         if (v == null) null else k to "${v::class.java.simpleName}:$v"
     }.toMap()
 
-    fun exportAsBackupText(): String = prefs.all.entries
-        .mapNotNull { (k, v) ->
-            when (v) {
-                is Boolean -> "B	$k	$v"
-                is Int -> "I	$k	$v"
-                is String -> {
-                    val b64 = java.util.Base64.getEncoder().encodeToString(v.encodeToByteArray())
-                    "S	$k	$b64"
-                }
-                else -> null
-            }
-        }
-        .joinToString("\n")
+    fun exportAsBackupText(): String = encodeUiPrefsBackupText(prefs.all)
 
     fun importFromBackupText(blob: String) {
-        if (blob.isBlank()) return
-        val allowedBool = setOf(
-            "show_at_a_glance", "gestures_v2_migrated", "show_drawer_suggested",
-            "show_drawer_recent", "drawer_bottom_aligned", "show_home_search_bar", "themed_over_pack",
-        )
-        val allowedInt = setOf(
-            "drawer_columns", "drawer_row_spacing_dp", "drawer_label_size_sp", "wallpaper_dim_percent",
-        )
-        val allowedStr = setOf(
-            "double_tap_action", "swipe_down_action", "swipe_up_action", "page_transition_effect",
-            "dock_style", "accent_palette", "themed_icon_color", "drawer_tags_v1", "drawer_tag_map_v1", "notification_badge_mode",
-        )
+        val entries = decodeUiPrefsBackupText(blob)
+        if (entries.isEmpty()) return
         prefs.edit {
-            blob.lineSequence().forEach { line ->
-                val parts = line.split("\t", limit = 3)
-                if (parts.size != 3) return@forEach
-                val type = parts[0]
-                val key = parts[1]
-                val raw = parts[2]
-                when (type) {
-                    "B" -> if (key in allowedBool) raw.toBooleanStrictOrNull()?.let { putBoolean(key, it) }
-                    "I" -> if (key in allowedInt) raw.toIntOrNull()?.let { putInt(key, it) }
-                    "S" -> if (key in allowedStr) {
-                        runCatching {
-                            String(java.util.Base64.getDecoder().decode(raw), Charsets.UTF_8)
-                        }.onSuccess { putString(key, it) }
-                    }
+            for (entry in entries) {
+                when (entry) {
+                    is UiPrefEntry.BoolVal -> putBoolean(entry.key, entry.value)
+                    is UiPrefEntry.IntVal -> putInt(entry.key, entry.value)
+                    is UiPrefEntry.StrVal -> putString(entry.key, entry.value)
                 }
             }
         }
     }
+}
+
+internal sealed interface UiPrefEntry {
+    val key: String
+    data class BoolVal(override val key: String, val value: Boolean) : UiPrefEntry
+    data class IntVal(override val key: String, val value: Int) : UiPrefEntry
+    data class StrVal(override val key: String, val value: String) : UiPrefEntry
+}
+
+internal fun encodeUiPrefsBackupText(allPrefs: Map<String, *>): String = allPrefs.entries
+    .mapNotNull { (k, v) ->
+        when (v) {
+            is Boolean -> "B\t$k\t$v"
+            is Int -> "I\t$k\t$v"
+            is String -> {
+                val b64 = java.util.Base64.getEncoder().encodeToString(v.encodeToByteArray())
+                "S\t$k\t$b64"
+            }
+            else -> null
+        }
+    }
+    .joinToString("\n")
+
+internal fun decodeUiPrefsBackupText(blob: String): List<UiPrefEntry> {
+    if (blob.isBlank()) return emptyList()
+    val allowedBool = setOf(
+        "show_at_a_glance", "gestures_v2_migrated", "show_drawer_suggested",
+        "show_drawer_recent", "drawer_bottom_aligned", "show_home_search_bar", "themed_over_pack",
+    )
+    val allowedInt = setOf(
+        "drawer_columns", "drawer_row_spacing_dp", "drawer_label_size_sp", "wallpaper_dim_percent",
+    )
+    val allowedStr = setOf(
+        "double_tap_action", "swipe_down_action", "swipe_up_action", "page_transition_effect",
+        "dock_style", "accent_palette", "themed_icon_color", "drawer_tags_v1", "drawer_tag_map_v1", "notification_badge_mode",
+    )
+    val out = ArrayList<UiPrefEntry>()
+    blob.lineSequence().forEach { line ->
+        val parts = line.split("\t", limit = 3)
+        if (parts.size != 3) return@forEach
+        val type = parts[0]
+        val key = parts[1]
+        val raw = parts[2]
+        when (type) {
+            "B" -> if (key in allowedBool) raw.toBooleanStrictOrNull()?.let { out.add(UiPrefEntry.BoolVal(key, it)) }
+            "I" -> if (key in allowedInt) raw.toIntOrNull()?.let { out.add(UiPrefEntry.IntVal(key, it)) }
+            "S" -> if (key in allowedStr) {
+                runCatching {
+                    String(java.util.Base64.getDecoder().decode(raw), Charsets.UTF_8)
+                }.onSuccess { out.add(UiPrefEntry.StrVal(key, it)) }
+            }
+        }
+    }
+    return out
 }

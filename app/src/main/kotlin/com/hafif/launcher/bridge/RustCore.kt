@@ -1,11 +1,13 @@
 package com.hafif.launcher.bridge
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicLong
 
 class RustCoreException(val code: UShort, message: String) : RuntimeException(message)
 
@@ -13,6 +15,9 @@ class PersistStateException(
     val snapshot: CoreSnapshot?,
     cause: Throwable,
 ) : RuntimeException(cause.message ?: "Durum kaydedilemedi", cause)
+
+class BackupTooLargeException(maxBytes: Int) :
+    IllegalArgumentException("Yedek dosyası boyut sınırını ($maxBytes bayt) aşıyor")
 
 data class CoreSnapshot(
     val state: LauncherState,
@@ -29,9 +34,49 @@ data class CoreTransactionResult(
     val snapshot: CoreSnapshot,
 )
 
+data class CoreSyncResult(
+    val diff: CatalogDiff,
+    val seeded: Boolean,
+    val saveError: Throwable?,
+    val snapshot: CoreSnapshot?,
+)
+
+data class CoreBackupImportResult(
+    val restoredPrefsBlob: String?,
+    val snapshot: CoreSnapshot,
+)
+
+internal const val BACKUP_HEADER_V2_LEN = 22
+internal const val BACKUP_MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
+internal const val BACKUP_MAX_FILE_BYTES = BACKUP_HEADER_V2_LEN + BACKUP_MAX_PAYLOAD_BYTES
+
+internal fun readBackupBytesWithLimit(
+    input: InputStream,
+    maxBytes: Int = BACKUP_MAX_FILE_BYTES,
+): ByteArray {
+    val buffer = ByteArray(8192)
+    val out = ByteArrayOutputStream()
+    var total = 0
+    while (true) {
+        val remainingAllowed = (maxBytes + 1) - total
+        val toRead = minOf(buffer.size, remainingAllowed)
+        if (toRead <= 0) {
+            throw BackupTooLargeException(maxBytes)
+        }
+        val read = input.read(buffer, 0, toRead)
+        if (read <= 0) break
+        total += read
+        if (total > maxBytes) {
+            throw BackupTooLargeException(maxBytes)
+        }
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
+
 /**
  * JVM testlerinde native .so yuklemeden test edilebilen sirali islem koordinatoru.
- * Mutasyon -> saveState -> getState -> revision++ adimlarini tek Mutex altinda calistirir.
+ * Tum durum mutasyonlarini tek Mutex altinda siralar ve tektip revision uretir.
  */
 internal class CoreTxCoordinator(
     private val dispatchFn: (CoreCommand) -> Result<ByteArray>,
@@ -87,8 +132,97 @@ internal class CoreTxCoordinator(
         Result.success(CoreTransactionResult(payload, snapshot))
     }
 
-    suspend fun <T> withLockedDispatch(block: ((CoreCommand) -> Result<ByteArray>) -> T): T =
-        txMutex.withLock { block(dispatchFn) }
+    suspend fun syncCatalogAndMaybeSeed(
+        path: String,
+        incoming: List<AppEntry>,
+        nowMs: Long,
+        persistenceBlocked: Boolean,
+        seedPlanner: ((LauncherState, List<AppEntry>) -> List<CoreCommand>)? = null,
+    ): Result<CoreSyncResult> = txMutex.withLock {
+        val diff = dispatchFn(CoreCommand.SyncCatalog(incoming, nowMs.toULong()))
+            .mapCatching(PostcardCodec::decodeCatalogDiff)
+            .getOrElse { err ->
+                if (err is CancellationException) throw err
+                return@withLock Result.failure(err)
+            }
+        var seeded = false
+        if (seedPlanner != null && !persistenceBlocked) {
+            val preSeed = dispatchFn(CoreCommand.GetState)
+                .mapCatching(PostcardCodec::decodeLauncherState)
+                .getOrNull()
+            if (preSeed != null) {
+                val seedCmds = seedPlanner(preSeed, incoming)
+                for (cmd in seedCmds) {
+                    val err = dispatchFn(cmd).exceptionOrNull()
+                    if (err is CancellationException) throw err
+                }
+                if (seedCmds.isNotEmpty()) {
+                    seeded = true
+                }
+            }
+        }
+        val hasChanges = seeded || diff.added > 0u || diff.updated > 0u || diff.removed > 0u
+        val saveErr = if (hasChanges && !persistenceBlocked) {
+            dispatchFn(CoreCommand.SaveState(path)).exceptionOrNull().also { err ->
+                if (err is CancellationException) throw err
+            }
+        } else {
+            null
+        }
+        val snapshot = dispatchFn(CoreCommand.GetState)
+            .mapCatching(PostcardCodec::decodeLauncherState)
+            .map { CoreSnapshot(it, revisionCounter.incrementAndGet()) }
+            .getOrNull()
+        Result.success(CoreSyncResult(diff, seeded, saveErr, snapshot))
+    }
+
+    suspend fun recordLaunchInMemory(key: AppKey, nowMs: Long): Result<Unit> = txMutex.withLock {
+        val res = dispatchFn(CoreCommand.RecordLaunch(key, nowMs.toULong())).map { }
+        val err = res.exceptionOrNull()
+        if (err is CancellationException) throw err
+        res
+    }
+
+    suspend fun exportBackupFull(uiPrefsBlob: String): Result<ByteArray> = txMutex.withLock {
+        val res = dispatchFn(CoreCommand.ExportBackupFull(uiPrefsBlob))
+            .mapCatching(PostcardCodec::decodeByteArray)
+        val err = res.exceptionOrNull()
+        if (err is CancellationException) throw err
+        res
+    }
+
+    suspend fun importBackupFullAtomic(
+        path: String,
+        backupBytes: ByteArray,
+        rollbackPrefsBlob: String,
+    ): Result<CoreBackupImportResult> = txMutex.withLock {
+        val rollbackBytes = dispatchFn(CoreCommand.ExportBackupFull(rollbackPrefsBlob))
+            .mapCatching(PostcardCodec::decodeByteArray)
+            .getOrNull()
+        try {
+            val payload = dispatchFn(CoreCommand.ImportBackupFull(backupBytes)).getOrThrow()
+            val restoredPrefs = PostcardCodec.decodeOptionString(payload)
+            val saveRes = dispatchFn(CoreCommand.SaveState(path))
+            saveRes.exceptionOrNull()?.let { throw it }
+            val restoredState = dispatchFn(CoreCommand.GetState)
+                .mapCatching(PostcardCodec::decodeLauncherState)
+                .getOrThrow()
+            val rev = revisionCounter.incrementAndGet()
+            Result.success(CoreBackupImportResult(restoredPrefs, CoreSnapshot(restoredState, rev)))
+        } catch (err: Throwable) {
+            if (rollbackBytes != null) {
+                try {
+                    val _rb = dispatchFn(CoreCommand.ImportBackupFull(rollbackBytes)).getOrThrow()
+                    val _sv = dispatchFn(CoreCommand.SaveState(path)).getOrThrow()
+                    check(_rb.size >= 0 && _sv == Unit)
+                } catch (_: Exception) {
+                    // En iyi caba rollback; asil hata korunur.
+                }
+            }
+            if (err is CancellationException) throw err
+            Result.failure(err)
+        }
+    }
 }
 
 object RustCore {
@@ -116,6 +250,30 @@ object RustCore {
     suspend fun mutateAndPersist(path: String, command: CoreCommand): Result<CoreTransactionResult> =
         withContext(Dispatchers.IO) { coordinator.mutateAndPersist(path, command) }
 
+    suspend fun syncCatalogAndMaybeSeed(
+        path: String,
+        incoming: List<AppEntry>,
+        nowMs: Long,
+        persistenceBlocked: Boolean,
+        seedPlanner: ((LauncherState, List<AppEntry>) -> List<CoreCommand>)? = null,
+    ): Result<CoreSyncResult> = withContext(Dispatchers.IO) {
+        coordinator.syncCatalogAndMaybeSeed(path, incoming, nowMs, persistenceBlocked, seedPlanner)
+    }
+
+    suspend fun recordLaunchInMemory(key: AppKey, nowMs: Long): Result<Unit> =
+        withContext(Dispatchers.IO) { coordinator.recordLaunchInMemory(key, nowMs) }
+
+    suspend fun exportBackupFull(uiPrefsBlob: String): Result<ByteArray> =
+        withContext(Dispatchers.IO) { coordinator.exportBackupFull(uiPrefsBlob) }
+
+    suspend fun importBackupFullAtomic(
+        path: String,
+        backupBytes: ByteArray,
+        rollbackPrefsBlob: String,
+    ): Result<CoreBackupImportResult> = withContext(Dispatchers.IO) {
+        coordinator.importBackupFullAtomic(path, backupBytes, rollbackPrefsBlob)
+    }
+
     fun ping(): Result<String> {
         loadError?.let { return Result.failure(it) }
         return runCatching { nativePing() }
@@ -131,7 +289,7 @@ object RustCore {
         }
     }
 
-    fun dispatch(command: CoreCommand): Result<ByteArray> {
+    private fun dispatch(command: CoreCommand): Result<ByteArray> {
         loadError?.let { return Result.failure(it) }
         return runCatching {
             val encoded = PostcardCodec.encodeCommand(command)
@@ -144,27 +302,6 @@ object RustCore {
         }
     }
 
-    fun loadState(path: String): Result<RecoveryStatus> =
-        dispatch(CoreCommand.LoadState(path)).mapCatching(PostcardCodec::decodeRecoveryStatus)
-
-    fun saveState(path: String): Result<Unit> =
-        dispatch(CoreCommand.SaveState(path)).map { }
-
-    fun getState(): Result<LauncherState> =
-        dispatch(CoreCommand.GetState).mapCatching(PostcardCodec::decodeLauncherState)
-
-    fun replaceSettings(settings: LauncherSettings): Result<Unit> =
-        dispatch(CoreCommand.ReplaceSettings(settings)).map { }
-
-    fun syncCatalog(incoming: List<AppEntry>, nowMs: Long): Result<CatalogDiff> =
-        dispatch(CoreCommand.SyncCatalog(incoming, nowMs.toULong())).mapCatching(PostcardCodec::decodeCatalogDiff)
-
-    fun setAppHidden(key: AppKey, hidden: Boolean): Result<Unit> =
-        dispatch(CoreCommand.SetAppHidden(key, hidden)).map { }
-
-    fun setCustomLabel(key: AppKey, customLabel: String?): Result<Unit> =
-        dispatch(CoreCommand.SetCustomLabel(key, customLabel)).map { }
-
     fun search(query: String, nowMs: Long, limit: Int = 24): Result<SearchResponse> =
         dispatch(CoreCommand.Search(query, nowMs.toULong(), limit.toUShort())).mapCatching(PostcardCodec::decodeSearchResponse)
 
@@ -175,59 +312,8 @@ object RustCore {
     fun topApps(nowMs: Long, limit: Int = 4): Result<List<AppKey>> =
         dispatch(CoreCommand.TopApps(nowMs.toULong(), limit.toUShort())).mapCatching(PostcardCodec::decodeAppKeyList)
 
-    fun recordLaunch(key: AppKey, nowMs: Long): Result<Unit> =
-        dispatch(CoreCommand.RecordLaunch(key, nowMs.toULong())).map { }
-
-    fun placeHomeItem(kind: HomeItemKind, preferred: GridPos): Result<Pair<ULong, GridPos>> =
-        dispatch(CoreCommand.PlaceHomeItem(kind, preferred)).mapCatching(PostcardCodec::decodePlacedResult)
-
-    fun moveHomeItem(itemId: ULong, target: GridPos): Result<GridPos> =
-        dispatch(CoreCommand.MoveHomeItem(itemId, target)).mapCatching(PostcardCodec::decodeGridPos)
-
-    fun removeHomeItem(itemId: ULong): Result<Unit> =
-        dispatch(CoreCommand.RemoveHomeItem(itemId)).map { }
-
-    fun createFolderFromPair(firstId: ULong, secondId: ULong, title: String): Result<ULong> =
-        dispatch(CoreCommand.CreateFolderFromPair(firstId, secondId, title)).mapCatching(PostcardCodec::decodeULong)
-
-    fun renameFolder(folderId: ULong, title: String): Result<Unit> =
-        dispatch(CoreCommand.RenameFolder(folderId, title)).map { }
-
-    fun setFolderCoverMode(folderId: ULong, enabled: Boolean): Result<Unit> =
-        dispatch(CoreCommand.SetFolderCoverMode(folderId, enabled)).map { }
-
-    fun removeAppFromFolder(folderId: ULong, appKey: AppKey): Result<Boolean> =
-        dispatch(CoreCommand.RemoveAppFromFolder(folderId, appKey)).mapCatching(PostcardCodec::decodeBool)
-
-    fun setDefaultPage(page: Int): Result<Unit> =
-        dispatch(CoreCommand.SetDefaultPage(page.toUShort())).map { }
-
-    fun addEmptyPage(): Result<Int> =
-        dispatch(CoreCommand.AddEmptyPage).mapCatching { PostcardCodec.decodeUShort(it).toInt() }
-
-    fun deleteEmptyPage(page: Int): Result<Int> =
-        dispatch(CoreCommand.DeleteEmptyPage(page.toUShort())).mapCatching { PostcardCodec.decodeUShort(it).toInt() }
-
-    fun setDockRows(rows: Int): Result<Unit> =
-        dispatch(CoreCommand.SetDockRows(rows.toUByte())).map { }
-
-    fun setSwipeUpAction(source: AppKey, target: AppKey?): Result<Unit> =
-        dispatch(CoreCommand.SetSwipeUpAction(source, target)).map { }
-
-    fun resizeGrid(grid: GridConfig): Result<Unit> =
-        dispatch(CoreCommand.ResizeGrid(grid)).map { }
-
     fun parseIconPackXml(packageName: String, xml: String): Result<IconPackIndex> =
         dispatch(CoreCommand.ParseIconPackXml(packageName, xml)).mapCatching(PostcardCodec::decodeIconPackIndex)
-
-    fun exportBackup(): Result<ByteArray> =
-        dispatch(CoreCommand.ExportBackup).mapCatching(PostcardCodec::decodeByteArray)
-
-    fun importBackup(bytes: ByteArray): Result<Unit> =
-        dispatch(CoreCommand.ImportBackup(bytes)).map { }
-
-    fun setDockItem(slot: Int, item: DockItem?): Result<Unit> =
-        dispatch(CoreCommand.SetDockItem(slot.toUByte(), item)).map { }
 
     @JvmStatic
     private external fun nativePing(): String

@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -992,7 +993,7 @@ fun SettingsScreen(
                                     )
                                     uiState.activeIconPack?.let { pack ->
                                         Text(
-                                            text = stringResource(R.string.icon_pack_loaded, pack.mappedCount),
+                                            text = pluralStringResource(R.plurals.icon_pack_loaded, pack.mappedCount, pack.mappedCount),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.padding(bottom = 4.dp),

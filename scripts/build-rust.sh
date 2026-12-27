@@ -6,6 +6,7 @@ ABIS="${ABIS:-arm64-v8a}"
 OUT_DIR="${OUT_DIR:-app/build/generated/rustJniLibs/${RUST_PROFILE}}"
 ANDROID_MIN_SDK="${ANDROID_MIN_SDK:-29}"
 ANDROID_NDK_VERSION="${ANDROID_NDK_VERSION:-30.0.16248370}"
+export MUTLU_VERSION_CODE="${MUTLU_VERSION_CODE:-8}"
 LIB_NAME="liblauncher_core.so"
 MAX_RELEASE_SO_BYTES=$((850 * 1024))
 mkdir -p "${OUT_DIR}"
@@ -83,17 +84,18 @@ for abi in "${ABI_ARRAY[@]}"; do
         }
       ')"
     elif [[ -x "${LLVM_READELF}" ]]; then
-      BAD_ALIGN="$("${LLVM_READELF}" -lW "${SO_PATH}" | awk '
-        $1 == "LOAD" {
-          align = $NF
-          if (align ~ /^0x/) {
-            val = strtonum(align)
-            if (val < 16384) print $0
-          } else {
-            print $0
-          }
-        }
-      ')"
+      BAD_ALIGN="$("${LLVM_READELF}" -lW "${SO_PATH}" | python3 -c '
+import sys
+for line in sys.stdin:
+    parts = line.split()
+    if parts and parts[0] == "LOAD":
+        try:
+            val = int(parts[-1], 16)
+            if val < 16384:
+                print(line.rstrip())
+        except ValueError:
+            print(line.rstrip())
+')"
     else
       echo "HATA: llvm-objdump veya llvm-readelf bulunamadı (${PREBUILT_DIR}/bin)." >&2
       exit 1

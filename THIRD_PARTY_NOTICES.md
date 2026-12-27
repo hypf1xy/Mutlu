@@ -1,6 +1,108 @@
 # Third-Party Notices
-Mutlu (`GPL-3.0-or-later`) uses:
-- Google Sans Flex (`OFL-1.1`)
-- Material Symbols Rounded (`Apache-2.0`)
-- Rust crates: `jni`, `serde`, `postcard`, `thiserror` (`MIT OR Apache-2.0`), `quick-xml` (`MIT`), `nucleo-matcher` (`MPL-2.0`, unmodified)
-- AndroidX / Jetpack Compose BOM `2026.12.00` / Kotlin `2.5.0` / `kotlinx.coroutines` (`Apache-2.0`)
+
+Mutlu is licensed under **[GNU GPL v3.0 or later (`GPL-3.0-or-later`)](LICENSE)** and includes or links the following third-party works:
+
+## 1. Fonts & Icons
+
+### Google Sans Flex (`app/src/main/res/font/google_sans_flex.ttf`)
+Copyright Google LLC.
+
+- **Trademark Notice:** `googlesans-flex` carries no Reserved Font Name (RFN), however **"Google"**, **"Google Sans"**, and **"Google Sans Flex"** are trademarks of Google LLC. Use of this font does not imply endorsement, sponsorship, or partnership with Google LLC.
+- **License:** SIL Open Font License 1.1 (`OFL-1.1`):
+
+```text
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who added to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as text files, human-readable headers or in the
+appropriate machine-readable metadata fields within text or binary
+files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction applies only to the primary font name
+as presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the fonts or their derivatives.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADE MARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, DIRECT, INDIRECT, INCIDENTAL, SPECIAL, OR
+IMPLIED DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE
+FONT SOFTWARE.
+```
+
+### Material Symbols Rounded (`app/src/main/res/drawable/*.xml`)
+- Copyright Google LLC — Licensed under **Apache License 2.0 (`Apache-2.0`)**.
+
+## 2. Rust Crates (`core/Cargo.toml`, verified via `cargo-deny`)
+- `jni` (`0.22.5`), `serde` (`1.0.230`), `postcard` (`1.2.0`), `thiserror` (`2.0.24`): `MIT OR Apache-2.0`
+- `quick-xml` (`0.43.0`): `MIT`
+- `nucleo-matcher` (`0.3.1`, unmodified library): `MPL-2.0`
+- Transitive crates: `android_system_properties`, `cfg-if`, `cobs`, `libc`, `log`, `memchr` (`Unlicense OR MIT`), `proc-macro2`, `quote`, `rustc_version`, `semver`, `simd_cesu8`, `simdutf8`, `syn`, `unicode-ident` (`(MIT OR Apache-2.0) AND Unicode-3.0`), `unicode-segmentation`, `windows-link` (`MIT OR Apache-2.0`).
+
+## 3. Android & Kotlin Libraries
+- AndroidX (`core-ktx`, `activity-compose`, `lifecycle-runtime-compose`, `profileinstaller`, `navigation3`), Jetpack Compose BOM (`2026.12.00`), Material 3 Adaptive (`1.3.0`), Kotlin (`2.5.0`), and `kotlinx.coroutines` (`1.11.0`): **Apache License 2.0 (`Apache-2.0`)**.

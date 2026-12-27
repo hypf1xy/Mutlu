@@ -60,7 +60,9 @@ class NotificationDotService : NotificationListenerService() {
                 }
             }
             map
-        } catch (_: Throwable) {
+        } catch (_: SecurityException) {
+            emptyMap()
+        } catch (_: RuntimeException) {
             emptyMap()
         }
         if (counts != _activePackageCounts.value) {
@@ -98,6 +100,11 @@ class NotificationDotService : NotificationListenerService() {
                 _activePackages.value = emptySet()
             }
         }
+
+        internal fun diffNotificationCounts(
+            previous: Map<String, Int>,
+            next: Map<String, Int>,
+        ): Boolean = previous != next
 
         fun isPermissionGranted(context: Context): Boolean {
             val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")

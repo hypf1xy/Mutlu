@@ -357,6 +357,7 @@ impl LauncherState {
     }
 }
 
+#[optimize(size)]
 pub(crate) fn migrate_v1_to_v2(old: schema_v1::LauncherStateV1) -> schema_v2::LauncherStateV2 {
     let map_key = |k: schema_v1::AppKeyV1| schema_v2::AppKeyV2 {
         package_name: k.package_name,
@@ -480,6 +481,7 @@ pub(crate) fn migrate_v1_to_v2(old: schema_v1::LauncherStateV1) -> schema_v2::La
     }
 }
 
+#[optimize(size)]
 pub(crate) fn migrate_v2_to_v3(old: schema_v2::LauncherStateV2) -> schema_v3::LauncherStateV3 {
     let map_key = |k: schema_v2::AppKeyV2| schema_v3::AppKeyV3 {
         package_name: k.package_name,
@@ -645,6 +647,7 @@ fn map_sort_v3(s: schema_v3::FolderSortModeV3) -> FolderSortMode {
     }
 }
 
+#[optimize(size)]
 fn v3_to_live(old: schema_v3::LauncherStateV3) -> LauncherState {
     let map_key = |k: schema_v3::AppKeyV3| AppKey {
         package_name: k.package_name,
@@ -800,6 +803,7 @@ fn v3_to_live(old: schema_v3::LauncherStateV3) -> LauncherState {
     state
 }
 
+#[optimize(size)]
 pub(crate) fn decode_and_migrate_state(
     schema_ver: u32,
     payload: &[u8],

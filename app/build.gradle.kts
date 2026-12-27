@@ -60,6 +60,9 @@ abstract class BuildRustJniTask : DefaultTask() {
     @get:Input
     abstract val ndkVersionPin: Property<String>
 
+    @get:Input
+    abstract val appVersionCode: Property<Int>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -82,6 +85,7 @@ abstract class BuildRustJniTask : DefaultTask() {
             environment("OUT_DIR", out.absolutePath)
             environment("ANDROID_MIN_SDK", minSdkLevel.get().toString())
             environment("ANDROID_NDK_VERSION", ndkVersionPin.get())
+            environment("MUTLU_VERSION_CODE", appVersionCode.get().toString())
         }
     }
 }
@@ -115,7 +119,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = 8
-        versionName = "0.8.0"
+        versionName = "0.8.1"
     }
 
     signingConfigs {
@@ -228,6 +232,7 @@ androidComponents {
             abis.set(targetAbis)
             minSdkLevel.set(29)
             ndkVersionPin.set(ndkPin)
+            appVersionCode.set(android.defaultConfig.versionCode ?: 8)
             outputDir.set(layout.buildDirectory.dir("generated/rustJniLibs/${variant.name}"))
         }
 

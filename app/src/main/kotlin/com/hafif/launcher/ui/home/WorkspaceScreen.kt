@@ -120,9 +120,9 @@ fun WorkspaceScreen(
     torchController: TorchController,
     activeNotifPackages: Set<String>,
     onRequestDefaultHome: () -> Unit,
+    modifier: Modifier = Modifier,
     onDrawerPullDelta: (Float) -> Unit = {},
     onDrawerPullSettle: (Float) -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     val launcherState = uiState.state ?: return
     val grid = launcherState.grid
@@ -453,6 +453,7 @@ fun WorkspaceScreen(
                                     }
                                 }
                             },
+                            onCellSizeMeasured = stateHolder::updateWorkspaceCellSizeDp,
                             onDropCell = { target ->
                                 directDragActive = false
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -805,6 +806,7 @@ private fun WorkspacePageGrid(
     onEditStack: (ULong) -> Unit,
     onUpdateStackSlots: (ULong, List<com.hafif.launcher.bridge.WidgetSlot>, List<com.hafif.launcher.bridge.WidgetSlot>, Int) -> Unit,
     onEdgePageTurn: (Int) -> Unit,
+    onCellSizeMeasured: (Float, Float) -> Unit,
     onDropCell: (GridPos) -> Unit,
     onCancelDrag: () -> Unit,
 ) {
@@ -849,6 +851,9 @@ private fun WorkspacePageGrid(
         if (gridSize.width > 0 && gridSize.height > 0) {
             val cellWidthDp = with(density) { cellWidthPx.toDp() }
             val cellHeightDp = with(density) { cellHeightPx.toDp() }
+            LaunchedEffect(cellWidthDp, cellHeightDp) {
+                onCellSizeMeasured(cellWidthDp.value, cellHeightDp.value)
+            }
 
             if (dragging != null) {
                 for (r in 0 until rows) {

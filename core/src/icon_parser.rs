@@ -8,6 +8,7 @@ use crate::model::{IconMapping, IconPackIndex};
 const MAX_XML_BYTES: usize = 8 * 1024 * 1024;
 const MAX_MAPPINGS: usize = 50_000;
 
+#[optimize(size)]
 fn parse_tag(e: &BytesStart<'_>, index: &mut IconPackIndex) {
     match e.name().as_ref() {
         "item" => {
@@ -101,6 +102,7 @@ fn normalize_component(raw: &str) -> Option<String> {
     Some(format!("{pkg}/{normalized_cls}"))
 }
 
+#[optimize(size)]
 pub fn parse_appfilter_xml(package_name: &str, xml: &str) -> Result<IconPackIndex, CoreError> {
     if xml.len() > MAX_XML_BYTES {
         return Err(CoreError::PayloadTooLarge);

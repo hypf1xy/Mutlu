@@ -82,7 +82,6 @@ import com.hafif.launcher.ui.theme.LauncherTheme
 import java.util.function.Consumer
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
-import kotlin.math.ceil
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -121,7 +120,9 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Compose BOM 2026.12.00 Issue #595522902 gecici cozumu
+        // Compose BOM 2026.12.00 (foundation 1.13.1) & 1.14.0-alpha02 gecici cozumu:
+        // Upstream issues: #595522902 (sutun degisimi), #593139463 & #599870754 (stickyHeader cokmesi).
+        // Her Compose BOM yukseltmesinde kaldirilabilirligi test edilmelidir.
         ComposeFoundationFlags.isPreferDefaultCacheWindowOverPrefetchStrategyLazyGrid = false
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -526,8 +527,13 @@ class MainActivity : ComponentActivity() {
                                                 val grid = uiState.state?.grid
                                                 val cols = (grid?.columns?.toInt() ?: 4).coerceAtLeast(1)
                                                 val rows = (grid?.rows?.toInt() ?: 5).coerceAtLeast(1)
-                                                val spanX = ceil((info.minWidth + 30.0) / 70.0).toInt().coerceIn(1, cols)
-                                                val spanY = ceil((info.minHeight + 30.0) / 70.0).toInt().coerceIn(1, rows)
+                                                val (spanX, spanY) = container.widgetHost.computeSpanForProvider(
+                                                    info = info,
+                                                    gridCols = cols,
+                                                    gridRows = rows,
+                                                    cellWidthDp = uiState.workspaceCellWidthDp,
+                                                    cellHeightDp = uiState.workspaceCellHeightDp,
+                                                )
                                                 val option = WidgetProviderOption(info, info.provider.packageName, label, spanX, spanY)
                                                 val widgetId = container.widgetHost.allocateWidgetId()
                                                 if (container.widgetHost.tryBindWidget(widgetId, info.provider)) {

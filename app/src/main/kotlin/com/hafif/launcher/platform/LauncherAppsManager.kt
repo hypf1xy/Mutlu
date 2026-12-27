@@ -1,13 +1,16 @@
 package com.hafif.launcher.platform
 
 import android.app.role.RoleManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
+import android.content.res.Resources
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
@@ -16,6 +19,7 @@ import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
 import android.provider.Settings
+import android.util.Log
 import com.hafif.launcher.bridge.AppEntry
 import com.hafif.launcher.bridge.AppKey
 import com.hafif.launcher.bridge.ShortcutRef
@@ -87,9 +91,12 @@ class LauncherAppsManager(private val context: Context) {
         return result
     }
 
-    /** Tek IPC çağrısıyla tüm profillerin ikon drawable'larını döndürür (ön-yükleme için). */
-    fun loadAllIconDrawables(): Map<String, Drawable> {
-        val map = HashMap<String, Drawable>(160)
+    /**
+     * Tum profillerdeki uygulama metadata'larini tek IPC gecisiyle dondurur.
+     * Drawable nesneleri burada decode edilmez; preload dongusunde uygulama basina cagirilir.
+     */
+    fun loadLauncherActivityInfos(): Map<String, LauncherActivityInfo> {
+        val map = HashMap<String, LauncherActivityInfo>(160)
         val profiles = try {
             launcherApps.profiles
         } catch (_: SecurityException) {
@@ -107,14 +114,21 @@ class LauncherAppsManager(private val context: Context) {
             }
             for (info in activities) {
                 val stableId = "${info.applicationInfo.packageName}/${info.name}#$serial"
-                try {
-                    map[stableId] = info.getBadgedIcon(0)
-                } catch (_: Throwable) {
-                    // Bozuk tekil ikon tüm listeyi durdurmasın.
-                }
+                map[stableId] = info
             }
         }
         return map
+    }
+
+    /** Tekil LauncherActivityInfo'dan ikon drawable'ini guvenle ceker. */
+    fun loadBadgedIcon(info: LauncherActivityInfo): Drawable? = try {
+        info.getBadgedIcon(0)
+    } catch (_: Resources.NotFoundException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    } catch (_: RuntimeException) {
+        null
     }
 
     /** Yalnızca zaten listelenen paketler için kurulum/güncelleme zamanını döndürür (sıfır ekstra izin). */
@@ -130,8 +144,10 @@ class LauncherAppsManager(private val context: Context) {
                     pm.getPackageInfo(pkg, 0)
                 }
                 out[pkg] = maxOf(info.firstInstallTime, info.lastUpdateTime)
-            } catch (_: Throwable) {
+            } catch (_: PackageManager.NameNotFoundException) {
                 // Erişilemeyen paket atlanır.
+            } catch (_: RuntimeException) {
+                // Sistem servisi gecici hatasi.
             }
         }
         return out
@@ -226,7 +242,12 @@ class LauncherAppsManager(private val context: Context) {
                             ?: info.id,
                     )
                 } ?: emptyList()
-        } catch (_: Throwable) {
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: IllegalStateException) {
+            emptyList()
+        } catch (e: RuntimeException) {
+            Log.w("LauncherAppsManager", "loadShortcuts hatasi", e)
             emptyList()
         }
     }
@@ -246,8 +267,10 @@ class LauncherAppsManager(private val context: Context) {
                 if (ai.category != ApplicationInfo.CATEGORY_UNDEFINED) {
                     out[pkg] = ai.category
                 }
-            } catch (_: Throwable) {
+            } catch (_: PackageManager.NameNotFoundException) {
                 // Erişilemeyen paket atlanır.
+            } catch (_: RuntimeException) {
+                // Sistem servisi gecici hatasi.
             }
         }
         return out
@@ -295,14 +318,22 @@ class LauncherAppsManager(private val context: Context) {
             }
             val info = launcherApps.getShortcuts(query, user)?.firstOrNull() ?: return null
             launcherApps.getShortcutIconDrawable(info, 0)
-        } catch (_: Throwable) {
+        } catch (_: SecurityException) {
+            null
+        } catch (_: IllegalStateException) {
+            null
+        } catch (_: RuntimeException) {
             null
         }
     }
 
     fun loadPinShortcutIcon(info: ShortcutInfo): Drawable? = try {
         launcherApps.getShortcutIconDrawable(info, 0)
-    } catch (_: Throwable) {
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalStateException) {
+        null
+    } catch (_: RuntimeException) {
         null
     }
 
@@ -316,7 +347,11 @@ class LauncherAppsManager(private val context: Context) {
         return try {
             val req = launcherApps.getPinItemRequest(intent)
             if (req != null && req.isValid) req else null
-        } catch (_: Throwable) {
+        } catch (_: SecurityException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: RuntimeException) {
             null
         }
     }
@@ -341,14 +376,18 @@ class LauncherAppsManager(private val context: Context) {
         return try {
             val info = launcherApps.getLauncherUserInfo(user)
             info?.userType == UserManager.USER_TYPE_PROFILE_PRIVATE
-        } catch (_: Throwable) {
+        } catch (_: SecurityException) {
+            false
+        } catch (_: RuntimeException) {
             false
         }
     }
 
     private fun isProfileQuiet(user: UserHandle): Boolean = try {
         userManager.isQuietModeEnabled(user)
-    } catch (_: Throwable) {
+    } catch (_: SecurityException) {
+        true
+    } catch (_: RuntimeException) {
         true
     }
 
@@ -371,7 +410,9 @@ class LauncherAppsManager(private val context: Context) {
 
     fun setPrivateSpaceLocked(user: UserHandle, lock: Boolean): Boolean = try {
         userManager.requestQuietModeEnabled(lock, user)
-    } catch (_: Throwable) {
+    } catch (_: SecurityException) {
+        false
+    } catch (_: RuntimeException) {
         false
     }
 

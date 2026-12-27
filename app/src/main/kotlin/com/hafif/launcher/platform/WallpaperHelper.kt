@@ -1,6 +1,7 @@
 package com.hafif.launcher.platform
 
 import android.app.WallpaperManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -13,9 +14,12 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -92,7 +96,13 @@ object WallpaperHelper {
                     decoder.setTargetSampleSize(sample)
                 }
             }
-        } catch (_: Throwable) {
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: IllegalStateException) {
             null
         }
     }
@@ -137,7 +147,7 @@ object WallpaperHelper {
             }
         }
 
-        val rendered = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val rendered = createBitmap(outW, outH)
         val tmpFile = File.createTempFile("hf_wp_", ".jpg", context.cacheDir)
         try {
             val canvas = Canvas(rendered)
@@ -166,7 +176,7 @@ object WallpaperHelper {
             rendered.recycle()
             tmpFile.delete()
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     fun generateWallpaperBitmap(
         width: Int,
@@ -174,7 +184,7 @@ object WallpaperHelper {
         style: WallpaperGenStyle,
         preset: WallpaperPreset,
     ): Bitmap {
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(width, height)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         val wf = width.toFloat()
@@ -238,14 +248,16 @@ object WallpaperHelper {
             bmp.recycle()
             tmpFile.delete()
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     fun openLiveWallpaperChooser(context: Context): Boolean = try {
         val intent = Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         true
-    } catch (_: Throwable) {
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
         false
     }
 
@@ -254,7 +266,9 @@ object WallpaperHelper {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         true
-    } catch (_: Throwable) {
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
         false
     }
 }

@@ -1,40 +1,39 @@
 package com.hafif.launcher.ui
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.pm.LauncherApps
 import android.content.Context
+import android.net.Uri
 import android.content.Intent
 import android.content.res.Configuration
-import android.net.Uri
+import android.content.res.Resources
 import android.os.Build
-import android.os.Process
 import android.provider.Settings
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.AppCatalogEntry
-import com.hafif.launcher.bridge.AppEntry
 import com.hafif.launcher.bridge.AppKey
+import com.hafif.launcher.bridge.CoreCommand
 import com.hafif.launcher.bridge.DockItem
 import com.hafif.launcher.bridge.FolderItem
-import com.hafif.launcher.bridge.FolderSortMode
-import com.hafif.launcher.bridge.FolderShape
 import com.hafif.launcher.bridge.FolderPreviewStyle
+import com.hafif.launcher.bridge.FolderShape
+import com.hafif.launcher.bridge.FolderSortMode
 import com.hafif.launcher.bridge.GridConfig
 import com.hafif.launcher.bridge.GridPos
 import com.hafif.launcher.bridge.HomeItem
 import com.hafif.launcher.bridge.HomeItemKind
 import com.hafif.launcher.bridge.LauncherSettings
 import com.hafif.launcher.bridge.LauncherState
-import com.hafif.launcher.bridge.ShortcutRef
-import com.hafif.launcher.bridge.RecoveryStatus
 import com.hafif.launcher.bridge.PersistStateException
 import com.hafif.launcher.bridge.PostcardCodec
-import com.hafif.launcher.bridge.CoreCommand
 import com.hafif.launcher.bridge.RustCore
 import com.hafif.launcher.bridge.SearchResponse
 import com.hafif.launcher.bridge.SettingsRouteId
 import com.hafif.launcher.bridge.SettingsSearchHit
 import com.hafif.launcher.bridge.SettingsSearchResponse
+import com.hafif.launcher.bridge.ShortcutRef
 import com.hafif.launcher.bridge.ThemeMode
 import com.hafif.launcher.bridge.WidgetSlot
 import com.hafif.launcher.cache.IconCache
@@ -50,10 +49,10 @@ import com.hafif.launcher.platform.LauncherAppsManager
 import com.hafif.launcher.platform.LauncherWidgetHost
 import com.hafif.launcher.platform.LoadedIconPack
 import com.hafif.launcher.platform.LockAccessibilityService
-import com.hafif.launcher.platform.NotificationDotService
-import com.hafif.launcher.platform.PrivateSpaceState
 import com.hafif.launcher.platform.NotificationBadgeMode
+import com.hafif.launcher.platform.NotificationDotService
 import com.hafif.launcher.platform.PageTransitionEffect
+import com.hafif.launcher.platform.PrivateSpaceState
 import com.hafif.launcher.platform.ThemedIconColor
 import com.hafif.launcher.platform.TorchController
 import com.hafif.launcher.platform.UiPreferences
@@ -63,9 +62,8 @@ import java.io.File
 import java.text.Collator
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -73,9 +71,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 
 data class AnchorRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val centerX: Float get() = (left + right) * 0.5f
@@ -166,6 +164,8 @@ data class LauncherUiState(
     val notificationAccessGranted: Boolean = false,
     val notificationBadgeMode: NotificationBadgeMode = NotificationBadgeMode.Dot,
     val privateSpace: PrivateSpaceState = PrivateSpaceState(),
+    val workspaceCellWidthDp: Float? = null,
+    val workspaceCellHeightDp: Float? = null,
     val homePressCounter: Int = 0,
     val statusMessage: String? = null,
 )
@@ -186,10 +186,6 @@ class LauncherStateHolder(
         strength = Collator.PRIMARY
     }
 
-    @Volatile
-    private var packageUpdateTimes: Map<String, Long> = emptyMap()
-    @Volatile
-    private var packageCategoriesMap: Map<String, String> = emptyMap()
     private var searchJob: Job? = null
     private var drawerSearchJob: Job? = null
 
@@ -221,6 +217,61 @@ class LauncherStateHolder(
     )
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
+    private val catalogSyncController = CatalogSyncController(
+        context = context,
+        scope = scope,
+        rustCore = rustCore,
+        appsManager = appsManager,
+        iconCache = iconCache,
+        iconPackManager = iconPackManager,
+        uiPrefs = uiPrefs,
+        stateFile = stateFile,
+        uiState = _uiState,
+        buildIconConfig = { settings -> buildIconConfig(settings) },
+        isPersistenceBlocked = { persistenceBlocked },
+        setPersistenceBlocked = { blocked -> persistenceBlocked = blocked },
+        publishState = { st, ready, rev -> publishState(st, ready = ready, revision = rev) },
+        showStatus = { msg -> showStatus(msg) },
+        refreshRuntimeStatuses = { refreshRuntimeStatuses() },
+    )
+
+    private val backupController = BackupController(
+        context = context,
+        scope = scope,
+        rustCore = rustCore,
+        appsManager = appsManager,
+        widgetHost = widgetHost,
+        iconCache = iconCache,
+        iconPackManager = iconPackManager,
+        uiPrefs = uiPrefs,
+        stateFile = stateFile,
+        uiState = _uiState,
+        buildIconConfig = { settings -> buildIconConfig(settings) },
+        publishState = { st, rev -> publishState(st, revision = rev) },
+        preloadIcons = { st, pack, epoch, sig -> catalogSyncController.preloadIconsInBackground(st, pack, epoch, sig) },
+        showStatus = { msg -> showStatus(msg) },
+    )
+
+    private val tagController = TagController(
+        uiPrefs = uiPrefs,
+        uiState = _uiState,
+        closeContextMenu = { closeContextMenu() },
+    )
+
+    private val widgetController = WidgetController(
+        context = context,
+        scope = scope,
+        rustCore = rustCore,
+        widgetHost = widgetHost,
+        stateFile = stateFile,
+        uiState = _uiState,
+        guardUnlocked = { guardUnlocked() },
+        closeContextMenu = { closeContextMenu() },
+        publishState = { st, rev -> publishState(st, revision = rev) },
+        handlePersistFailure = { err -> handlePersistFailure(err) },
+        showStatus = { msg -> showStatus(msg) },
+    )
+
     private fun isDarkThemeActive(mode: ThemeMode): Boolean = when (mode) {
         ThemeMode.Light -> false
         ThemeMode.Dark, ThemeMode.Amoled -> true
@@ -239,7 +290,7 @@ class LauncherStateHolder(
                 context.getColor(android.R.color.system_accent1_100) to
                     context.getColor(android.R.color.system_accent1_900)
             }
-        } catch (_: Throwable) {
+        } catch (_: Resources.NotFoundException) {
             null
         }
     }
@@ -263,215 +314,7 @@ class LauncherStateHolder(
         )
     }
 
-    fun initialize() {
-        appsManager.registerPackageCallback { changedPkg ->
-            if (changedPkg != null) {
-                iconCache.invalidatePackage(changedPkg)
-            }
-            refreshCatalogFromSystem()
-        }
-        scope.launch {
-            val loadRes = rustCore.loadStateSnapshot(stateFile.absolutePath)
-            val loadResult = loadRes.getOrNull()
-            val loadErr = loadRes.exceptionOrNull()
-            val loadStatus = loadResult?.status
-            val fastState = loadResult?.snapshot?.state
-            val fastRev = loadResult?.snapshot?.revision
-            persistenceBlocked = loadStatus == RecoveryStatus.NewerSchema
-
-            val (fastPack, fastConfig) = withContext(Dispatchers.IO) {
-                val pack = if (fastState?.settings?.iconPackPackage != null) {
-                    iconPackManager.loadPack(fastState.settings.iconPackPackage)
-                } else {
-                    null
-                }
-                val cfg = if (fastState != null) {
-                    buildIconConfig(fastState.settings).also { iconCache.updateStyle(it, pack) }
-                } else {
-                    IconRenderConfig()
-                }
-                pack to cfg
-            }
-
-            if (!uiPrefs.gesturesV2Migrated && fastState != null) {
-                if (fastState.settings.doubleTapLock && uiPrefs.doubleTapAction == GestureAction.None) {
-                    uiPrefs.doubleTapAction = GestureAction.LockScreen
-                }
-                uiPrefs.gesturesV2Migrated = true
-            }
-
-            _uiState.update {
-                it.copy(
-                    activeIconPack = fastPack,
-                    iconStyleSignature = fastConfig.signature,
-                    themedBgColor = fastConfig.themedBgColor,
-                    themedFgColor = fastConfig.themedFgColor,
-                    doubleTapAction = uiPrefs.doubleTapAction,
-                )
-            }
-            publishState(fastState, ready = true, revision = fastRev)
-            when {
-                loadErr != null -> showStatus(context.getString(R.string.error_generic, loadErr.message ?: ""))
-                loadStatus == RecoveryStatus.RecoveredFromBackup -> showStatus(context.getString(R.string.state_recovered_backup))
-                loadStatus == RecoveryStatus.PreservedCorrupt -> showStatus(context.getString(R.string.state_preserved_corrupt))
-                loadStatus == RecoveryStatus.NewerSchema -> showStatus(context.getString(R.string.state_newer_schema))
-            }
-            refreshRuntimeStatuses()
-
-            val syncResult = withContext(Dispatchers.IO) {
-                val incoming = appsManager.loadAllApps()
-                val diffRes = rustCore.syncCatalog(incoming, System.currentTimeMillis())
-                val diff = diffRes.getOrNull()
-                val syncErr = diffRes.exceptionOrNull()
-                var current = rustCore.getState().getOrNull()
-                val seeded = !persistenceBlocked &&
-                    loadStatus == RecoveryStatus.CreatedDefault &&
-                    current != null &&
-                    current.homeItems.isEmpty() &&
-                    current.dockItems.all { it == null } &&
-                    incoming.isNotEmpty()
-                if (seeded) {
-                    seedInitialLayout(current, incoming)
-                }
-                val hasChanges = seeded || (diff != null && (diff.added > 0u || diff.updated > 0u || diff.removed > 0u))
-                var saveErr: Throwable? = null
-                if (hasChanges && !persistenceBlocked) {
-                    saveErr = rustCore.saveState(stateFile.absolutePath).exceptionOrNull()
-                    current = rustCore.getState().getOrNull()
-                }
-                val pkgs = incoming.map { it.packageName }.toSet()
-                val times = appsManager.loadPackageUpdateTimes(pkgs)
-                val isTr = Locale.getDefault().language == "tr"
-                val cats = appsManager.loadPackageCategories(pkgs).mapNotNull { (pkg, cat) ->
-                    appsManager.categorySuggestionLabel(cat, isTr)?.let { pkg to it }
-                }.toMap()
-                packageCategoriesMap = cats
-                Triple(current, hasChanges, Pair(times, syncErr ?: saveErr))
-            }
-            val syncedState = syncResult.first
-            val changed = syncResult.second
-            val pkgTimes = syncResult.third.first
-            val ioErr = syncResult.third.second
-            packageUpdateTimes = pkgTimes
-            _uiState.update { it.copy(packageCategories = packageCategoriesMap) }
-            if (ioErr != null) {
-                if (persistenceBlocked && ioErr is PersistStateException) {
-                    showStatus(context.getString(R.string.state_newer_schema))
-                } else {
-                    showStatus(context.getString(R.string.state_save_failed, ioErr.message ?: ""))
-                }
-            }
-            if (changed || fastState == null || fastState.apps.isEmpty() || pkgTimes.isNotEmpty()) {
-                publishState(syncedState ?: fastState, ready = true)
-            }
-            val finalState = syncedState ?: fastState
-            if (finalState != null) {
-                preloadIconsInBackground(
-                    finalState,
-                    fastPack,
-                    _uiState.value.iconThemeEpoch,
-                    fastConfig.signature,
-                )
-            }
-        }
-    }
-
-    private fun seedInitialLayout(state: LauncherState, incoming: List<AppEntry>) {
-        val selfPkg = context.packageName
-        val candidates = incoming.filter { it.packageName != selfPkg }
-        val dockPreferredHints = listOf("dialer", "telecom", "phone", "messaging", "mms", "chrome", "browser", "camera")
-        val pickedDock = ArrayList<AppEntry>(4)
-        for (hint in dockPreferredHints) {
-            if (pickedDock.size >= state.grid.dockSlots.toInt()) break
-            val match = candidates.firstOrNull { app ->
-                app.packageName.lowercase(Locale.ROOT).contains(hint) &&
-                    pickedDock.none { it.packageName == app.packageName }
-            }
-            if (match != null) pickedDock.add(match)
-        }
-        for (app in candidates) {
-            if (pickedDock.size >= state.grid.dockSlots.toInt()) break
-            if (pickedDock.none { it.packageName == app.packageName && it.activityName == app.activityName }) {
-                pickedDock.add(app)
-            }
-        }
-        pickedDock.forEachIndexed { idx, app ->
-            rustCore.setDockItem(idx, DockItem.App(AppKey(app.packageName, app.activityName, app.userSerial)))
-        }
-        val dockSet = pickedDock.map { "${it.packageName}/${it.activityName}" }.toSet()
-        val cols = state.grid.columns.toInt()
-        val startRow = (state.grid.rows.toInt() - 2).coerceAtLeast(0)
-        candidates
-            .filter { "${it.packageName}/${it.activityName}" !in dockSet }
-            .take(cols * 2)
-            .forEachIndexed { i, app ->
-                val key = AppKey(app.packageName, app.activityName, app.userSerial)
-                rustCore.placeHomeItem(HomeItemKind.App(key), GridPos(0u, (i % cols).toUByte(), (startRow + i / cols).toUByte()))
-            }
-    }
-
-    private fun preloadIconsInBackground(
-        state: LauncherState,
-        pack: LoadedIconPack?,
-        epoch: Int,
-        styleSignature: String,
-    ) {
-        scope.launch(Dispatchers.IO) {
-            delay(350L)
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-            val priorityIds = HashSet<String>()
-            state.homeItems.forEach { item ->
-                val k = (item.kind as? HomeItemKind.App)?.key ?: return@forEach
-                priorityIds.add(k.stableId)
-            }
-            state.dockItems.forEach { item ->
-                val k = (item as? DockItem.App)?.key ?: return@forEach
-                priorityIds.add(k.stableId)
-            }
-            val ordered = state.apps.sortedBy { if (it.key.stableId in priorityIds) 0 else 1 }
-            val drawables = appsManager.loadAllIconDrawables()
-            var count = 0
-            for (app in ordered) {
-                if (_uiState.value.iconThemeEpoch != epoch) return@launch
-                val cacheKey = "${app.key.stableId}@${app.lastUpdateTimeMs}:${if (app.isArchived) 1 else 0}:$styleSignature"
-                if (iconCache.getFromMemory(cacheKey) == null) {
-                    val sysDrawable = drawables[app.key.stableId] ?: continue
-                    val packDrawable = pack?.loadIconForApp(app.key)
-                    iconCache.putIfAbsent(cacheKey, app.isArchived, sysDrawable, packDrawable, saveToDisk = false)
-                }
-                count++
-                if (count % 6 == 0) yield()
-            }
-        }
-    }
-
-    private fun refreshCatalogFromSystem() {
-        scope.launch {
-            val (updated, times, ioErr) = withContext(Dispatchers.IO) {
-                val incoming = appsManager.loadAllApps()
-                val syncErr = rustCore.syncCatalog(incoming, System.currentTimeMillis()).exceptionOrNull()
-                val saveErr = if (!persistenceBlocked) {
-                    rustCore.saveState(stateFile.absolutePath).exceptionOrNull()
-                } else {
-                    null
-                }
-                val st = rustCore.getState().getOrNull()
-                val pkgSet = incoming.map { it.packageName }.toSet()
-                val pkgTimes = appsManager.loadPackageUpdateTimes(pkgSet)
-                val isTr = Locale.getDefault().language == "tr"
-                packageCategoriesMap = appsManager.loadPackageCategories(pkgSet).mapNotNull { (pkg, cat) ->
-                    appsManager.categorySuggestionLabel(cat, isTr)?.let { pkg to it }
-                }.toMap()
-                Triple(st, pkgTimes, syncErr ?: saveErr)
-            }
-            packageUpdateTimes = times
-            _uiState.update { it.copy(packageCategories = packageCategoriesMap) }
-            if (ioErr != null && !persistenceBlocked) {
-                showStatus(context.getString(R.string.state_save_failed, ioErr.message ?: ""))
-            }
-            publishState(updated, ready = true)
-        }
-    }
+    fun initialize() = catalogSyncController.initialize()
 
     private fun findFolderById(state: LauncherState, id: ULong): FolderItem? {
         for (item in state.homeItems) {
@@ -511,7 +354,7 @@ class LauncherStateHolder(
             .filter { showHidden || !it.isHidden }
             .take(4)
 
-        val times = packageUpdateTimes
+        val times = catalogSyncController.packageUpdateTimes
         val recentEntries = state.apps
             .filter { showHidden || !it.isHidden }
             .sortedByDescending { app ->
@@ -589,7 +432,7 @@ class LauncherStateHolder(
             }
             delay(250L)
             refreshRuntimeStatuses()
-            refreshCatalogFromSystem()
+            catalogSyncController.triggerCatalogSync()
         }
     }
 
@@ -646,23 +489,22 @@ class LauncherStateHolder(
         _uiState.update { it.copy(workspaceMenuOpen = open) }
     }
 
-    fun openWidgetPicker() {
-        closeContextMenu()
-        _uiState.update {
-            it.copy(workspaceMenuOpen = false, drawerOpen = false, widgetPickerOpen = true)
-        }
-        val grid = _uiState.value.state?.grid
-        val cols = grid?.columns?.toInt() ?: 4
-        val rows = grid?.rows?.toInt() ?: 5
-        scope.launch {
-            val list = withContext(Dispatchers.IO) { widgetHost.listInstalledWidgets(cols, rows) }
-            _uiState.update { it.copy(installedWidgets = list) }
+    fun updateWorkspaceCellSizeDp(cellWidthDp: Float, cellHeightDp: Float) {
+        if (!cellWidthDp.isFinite() || !cellHeightDp.isFinite() || cellWidthDp <= 0f || cellHeightDp <= 0f) return
+        val cur = _uiState.value
+        if (cur.workspaceCellWidthDp != cellWidthDp || cur.workspaceCellHeightDp != cellHeightDp) {
+            _uiState.update {
+                it.copy(
+                    workspaceCellWidthDp = cellWidthDp,
+                    workspaceCellHeightDp = cellHeightDp,
+                )
+            }
         }
     }
 
-    fun closeWidgetPicker() {
-        _uiState.update { it.copy(widgetPickerOpen = false) }
-    }
+    fun openWidgetPicker() = widgetController.openWidgetPicker()
+
+    fun closeWidgetPicker() = widgetController.closeWidgetPicker()
 
     fun placeBoundWidget(
         widgetId: Int,
@@ -670,27 +512,7 @@ class LauncherStateHolder(
         spanX: Int,
         spanY: Int,
         preferredPage: Int = currentHomePage,
-    ) {
-        val maxPage = ((_uiState.value.state?.pageCount?.toInt() ?: 1) - 1).coerceAtLeast(0)
-        val page = preferredPage.coerceIn(0, maxPage).toUShort()
-        scope.launch {
-            val res = rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.PlaceHomeItem(
-                    HomeItemKind.Widget(widgetId, provider.flattenToString()),
-                    GridPos(page, 0u, 0u, spanX.toUByte(), spanY.toUByte()),
-                ),
-            )
-            res.onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err ->
-                if (err !is PersistStateException) {
-                    widgetHost.deleteWidgetId(widgetId)
-                }
-                handlePersistFailure(err)
-            }
-        }
-    }
+    ) = widgetController.placeBoundWidget(widgetId, provider, spanX, spanY, preferredPage)
 
     private fun isLayoutLocked(): Boolean = _uiState.value.state?.settings?.layoutLocked == true
 
@@ -709,110 +531,28 @@ class LauncherStateHolder(
         updateSettings { it.copy(layoutLocked = locked) }
     }
 
-    fun setEditingWidgetId(id: ULong?) {
-        if (id != null && !guardUnlocked()) return
-        _uiState.update { it.copy(editingWidgetId = id) }
-    }
+    fun setEditingWidgetId(id: ULong?) = widgetController.setEditingWidgetId(id)
 
-    fun setEditingStackItemId(id: ULong?) {
-        if (id != null && !guardUnlocked()) return
-        _uiState.update { it.copy(editingStackItemId = id, editingWidgetId = null) }
-    }
+    fun setEditingStackItemId(id: ULong?) = widgetController.setEditingStackItemId(id)
 
-    fun openWidgetPickerForStack(homeItemId: ULong) {
-        if (!guardUnlocked()) return
-        _uiState.update { it.copy(editingStackItemId = null, editingWidgetId = null, stackTargetHomeItemId = homeItemId) }
-        openWidgetPicker()
-    }
+    fun openWidgetPickerForStack(homeItemId: ULong) = widgetController.openWidgetPickerForStack(homeItemId)
 
-    fun clearStackTarget() {
-        _uiState.update { it.copy(stackTargetHomeItemId = null) }
-    }
+    fun clearStackTarget() = widgetController.clearStackTarget()
 
-    fun addWidgetToStack(homeItemId: ULong, widgetId: Int, provider: ComponentName) {
-        _uiState.update { it.copy(stackTargetHomeItemId = null) }
-        if (!guardUnlocked()) {
-            widgetHost.deleteWidgetId(widgetId)
-            return
-        }
-        scope.launch {
-            rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.AddWidgetToStack(homeItemId, WidgetSlot(widgetId, provider.flattenToString())),
-            ).onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err ->
-                if (err !is PersistStateException) widgetHost.deleteWidgetId(widgetId)
-                handlePersistFailure(err)
-            }
-        }
-    }
+    fun addWidgetToStack(homeItemId: ULong, widgetId: Int, provider: ComponentName) =
+        widgetController.addWidgetToStack(homeItemId, widgetId, provider)
 
-    fun updateWidgetStack(homeItemId: ULong, oldWidgets: List<WidgetSlot>, newWidgets: List<WidgetSlot>, activeIndex: Int) {
-        _uiState.update { it.copy(editingStackItemId = null) }
-        if (!guardUnlocked()) return
-        val keptIds = newWidgets.map { it.widgetId }.toSet()
-        val removedIds = oldWidgets.filter { it.widgetId !in keptIds }.map { it.widgetId }
-        scope.launch {
-            rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.UpdateWidgetStack(homeItemId, newWidgets, activeIndex.coerceAtLeast(0).toUShort()),
-            ).onSuccess { tx ->
-                removedIds.forEach { widgetHost.deleteWidgetId(it) }
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err ->
-                handlePersistFailure(err)
-            }
-        }
-    }
+    fun updateWidgetStack(homeItemId: ULong, oldWidgets: List<WidgetSlot>, newWidgets: List<WidgetSlot>, activeIndex: Int) =
+        widgetController.updateWidgetStack(homeItemId, oldWidgets, newWidgets, activeIndex)
 
-    fun resizeWidget(item: HomeItem, newSpanX: Int, newSpanY: Int) {
-        if (!guardUnlocked()) return
-        val grid = _uiState.value.state?.grid ?: return
-        val sx = newSpanX.coerceIn(1, grid.columns.toInt()).toUByte()
-        val sy = newSpanY.coerceIn(1, grid.rows.toInt()).toUByte()
-        val target = item.pos.copy(spanX = sx, spanY = sy)
-        scope.launch {
-            val res = rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.MoveHomeItem(item.id, target),
-            )
-            res.onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err ->
-                handlePersistFailure(err)
-            }
-        }
-    }
+    fun resizeWidget(item: HomeItem, newSpanX: Int, newSpanY: Int) =
+        widgetController.resizeWidget(item, newSpanX, newSpanY)
 
-    fun removeWidgetItem(item: HomeItem) {
-        if (!guardUnlocked()) return
-        val widgetId = (item.kind as? HomeItemKind.Widget)?.widgetId
-        _uiState.update { it.copy(editingWidgetId = null) }
-        scope.launch {
-            val res = rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.RemoveHomeItem(item.id),
-            )
-            res.onSuccess { tx ->
-                if (widgetId != null) widgetHost.deleteWidgetId(widgetId)
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err ->
-                if (err is PersistStateException && widgetId != null) {
-                    widgetHost.deleteWidgetId(widgetId)
-                }
-                handlePersistFailure(err)
-            }
-        }
-    }
+    fun removeWidgetItem(item: HomeItem) = widgetController.removeWidgetItem(item)
 
-    fun showBindDenied() {
-        showStatus(context.getString(R.string.widget_bind_denied))
-    }
+    fun showBindDenied() = widgetController.showBindDenied()
 
-    fun showWidgetLaunchFailed() {
-        showStatus(context.getString(R.string.widget_launch_failed))
-    }
+    fun showWidgetLaunchFailed() = widgetController.showWidgetLaunchFailed()
 
     fun onPinItemIntent(intent: Intent?) {
         val req = appsManager.extractPinItemRequest(intent) ?: return
@@ -887,20 +627,15 @@ class LauncherStateHolder(
         }
     }
 
-    private fun applyIconStyleChange(
-        targetState: LauncherState,
-        reloadPack: Boolean,
+    private fun refreshIconStyleOnly(
         palette: AccentPalette = _uiState.value.accentPalette,
         themedColor: ThemedIconColor = _uiState.value.themedIconColor,
         themedOverPack: Boolean = _uiState.value.themedOverPack,
     ) {
+        val targetState = _uiState.value.state ?: return
         scope.launch {
             val (loadedPack, cfg) = withContext(Dispatchers.IO) {
-                val pack = if (reloadPack) {
-                    iconPackManager.loadPack(targetState.settings.iconPackPackage)
-                } else {
-                    _uiState.value.activeIconPack
-                }
+                val pack = _uiState.value.activeIconPack
                 val renderCfg = buildIconConfig(
                     settings = targetState.settings,
                     palette = palette,
@@ -920,8 +655,8 @@ class LauncherStateHolder(
                     themedFgColor = cfg.themedFgColor,
                 )
             }
-            publishState(targetState)
-            preloadIconsInBackground(targetState, loadedPack, nextEpoch, cfg.signature)
+            val latestState = _uiState.value.state ?: targetState
+            catalogSyncController.preloadIconsInBackground(latestState, loadedPack, nextEpoch, cfg.signature)
         }
     }
 
@@ -974,7 +709,7 @@ class LauncherStateHolder(
                     )
                 }
                 publishState(updatedState, revision = updatedRev)
-                preloadIconsInBackground(updatedState, loadedPack, nextEpoch, cfg.signature)
+                catalogSyncController.preloadIconsInBackground(updatedState, loadedPack, nextEpoch, cfg.signature)
             } else {
                 publishState(updatedState, revision = updatedRev)
             }
@@ -999,31 +734,30 @@ class LauncherStateHolder(
     fun setDockRows(rows: Int) {
         val safe = rows.coerceIn(1, 2)
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                rustCore.setDockRows(safe).mapCatching {
-                    rustCore.saveState(stateFile.absolutePath).getOrThrow()
-                    rustCore.getState().getOrNull()
-                }
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.SetDockRows(safe.toUByte()),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
+            }.onFailure { err ->
+                handlePersistFailure(err)
             }
-            res.onSuccess { publishState(it) }
-                .onFailure { showStatus(context.getString(R.string.error_generic, it.message ?: "")) }
         }
     }
 
     fun addEmptyPage() {
         setWorkspaceMenuOpen(false)
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                rustCore.addEmptyPage().mapCatching { count ->
-                    rustCore.saveState(stateFile.absolutePath).getOrThrow()
-                    count to rustCore.getState().getOrNull()
-                }
-            }
-            res.onSuccess { (count, st) ->
-                publishState(st)
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.AddEmptyPage,
+            ).onSuccess { tx ->
+                val count = runCatching { PostcardCodec.decodeUShort(tx.payload).toInt() }
+                    .getOrElse { tx.snapshot.state.pageCount.toInt() }
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
                 showStatus(context.getString(R.string.page_added_ok, count))
-            }.onFailure {
-                showStatus(context.getString(R.string.error_generic, it.message ?: ""))
+            }.onFailure { err ->
+                handlePersistFailure(err)
             }
         }
     }
@@ -1031,17 +765,14 @@ class LauncherStateHolder(
     fun deleteEmptyPage(page: Int) {
         setWorkspaceMenuOpen(false)
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                rustCore.deleteEmptyPage(page).mapCatching {
-                    rustCore.saveState(stateFile.absolutePath).getOrThrow()
-                    rustCore.getState().getOrNull()
-                }
-            }
-            res.onSuccess { st ->
-                publishState(st)
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.DeleteEmptyPage(page.toUShort()),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
                 showStatus(context.getString(R.string.page_deleted_ok))
-            }.onFailure {
-                showStatus(context.getString(R.string.error_generic, it.message ?: ""))
+            }.onFailure { err ->
+                handlePersistFailure(err)
             }
         }
     }
@@ -1049,17 +780,14 @@ class LauncherStateHolder(
     fun setDefaultPage(page: Int) {
         setWorkspaceMenuOpen(false)
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                rustCore.setDefaultPage(page).mapCatching {
-                    rustCore.saveState(stateFile.absolutePath).getOrThrow()
-                    rustCore.getState().getOrNull()
-                }
-            }
-            res.onSuccess { st ->
-                publishState(st)
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.SetDefaultPage(page.toUShort()),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
                 showStatus(context.getString(R.string.default_page_set_ok, page + 1))
-            }.onFailure {
-                showStatus(context.getString(R.string.error_generic, it.message ?: ""))
+            }.onFailure { err ->
+                handlePersistFailure(err)
             }
         }
     }
@@ -1120,83 +848,20 @@ class LauncherStateHolder(
         }
     }
 
-    fun selectDrawerTag(tagId: String?) {
-        _uiState.update { it.copy(selectedDrawerTagId = tagId) }
-    }
+    fun selectDrawerTag(tagId: String?) = tagController.selectDrawerTag(tagId)
 
-    fun createDrawerTag(name: String, colorArgb: Int) {
-        val clean = name.trim()
-        if (clean.isEmpty()) return
-        val existing = _uiState.value.drawerTags
-        if (existing.any { it.name.equals(clean, ignoreCase = true) }) return
-        val tag = DrawerTag(id = "t_${System.currentTimeMillis()}", name = clean, colorArgb = colorArgb)
-        val updated = existing + tag
-        uiPrefs.saveDrawerTags(updated)
-        _uiState.update { it.copy(drawerTags = updated, selectedDrawerTagId = tag.id) }
-    }
+    fun createDrawerTag(name: String, colorArgb: Int) = tagController.createDrawerTag(name, colorArgb)
 
-    fun deleteDrawerTag(tagId: String) {
-        val updatedTags = _uiState.value.drawerTags.filterNot { it.id == tagId }
-        val updatedMap = _uiState.value.appTagAssignments
-            .mapValues { (_, ids) -> ids - tagId }
-            .filterValues { it.isNotEmpty() }
-        uiPrefs.saveDrawerTags(updatedTags)
-        uiPrefs.saveAppTagAssignments(updatedMap)
-        _uiState.update {
-            it.copy(
-                drawerTags = updatedTags,
-                appTagAssignments = updatedMap,
-                selectedDrawerTagId = if (it.selectedDrawerTagId == tagId) null else it.selectedDrawerTagId,
-            )
-        }
-    }
+    fun deleteDrawerTag(tagId: String) = tagController.deleteDrawerTag(tagId)
 
-    fun openAppTagDialog(entry: AppCatalogEntry) {
-        closeContextMenu()
-        _uiState.update { it.copy(tagDialogApp = entry) }
-    }
+    fun openAppTagDialog(entry: AppCatalogEntry) = tagController.openAppTagDialog(entry)
 
-    fun dismissAppTagDialog() {
-        _uiState.update { it.copy(tagDialogApp = null) }
-    }
+    fun dismissAppTagDialog() = tagController.dismissAppTagDialog()
 
-    fun toggleAppTag(entry: AppCatalogEntry, tagId: String) {
-        val cur = _uiState.value.appTagAssignments.toMutableMap()
-        val set = (cur[entry.key.stableId] ?: emptySet()).toMutableSet()
-        if (!set.add(tagId)) set.remove(tagId)
-        if (set.isEmpty()) cur.remove(entry.key.stableId) else cur[entry.key.stableId] = set
-        uiPrefs.saveAppTagAssignments(cur)
-        _uiState.update { it.copy(appTagAssignments = cur) }
-    }
+    fun toggleAppTag(entry: AppCatalogEntry, tagId: String) = tagController.toggleAppTag(entry, tagId)
 
-    fun acceptCategorySuggestion(categoryName: String, colorArgb: Int) {
-        val state = _uiState.value
-        val cats = state.packageCategories
-        val matchingIds = state.drawerApps
-            .filter { cats[it.key.packageName] == categoryName }
-            .map { it.key.stableId }
-        if (matchingIds.isEmpty()) return
-        val existingTag = state.drawerTags.firstOrNull { it.name.equals(categoryName, ignoreCase = true) }
-        val tag = existingTag ?: DrawerTag(
-            id = "cat_${System.currentTimeMillis()}",
-            name = categoryName,
-            colorArgb = colorArgb,
-        )
-        val updatedTags = if (existingTag == null) state.drawerTags + tag else state.drawerTags
-        val updatedMap = state.appTagAssignments.toMutableMap()
-        matchingIds.forEach { stableId ->
-            updatedMap[stableId] = (updatedMap[stableId] ?: emptySet()) + tag.id
-        }
-        uiPrefs.saveDrawerTags(updatedTags)
-        uiPrefs.saveAppTagAssignments(updatedMap)
-        _uiState.update {
-            it.copy(
-                drawerTags = updatedTags,
-                appTagAssignments = updatedMap,
-                selectedDrawerTagId = tag.id,
-            )
-        }
-    }
+    fun acceptCategorySuggestion(categoryName: String, colorArgb: Int) =
+        tagController.acceptCategorySuggestion(categoryName, colorArgb)
 
     fun setDrawerRowSpacingDp(dp: Int) {
         val safe = dp.coerceIn(8, 28)
@@ -1234,136 +899,32 @@ class LauncherStateHolder(
     fun setAccentPalette(palette: AccentPalette) {
         uiPrefs.accentPalette = palette
         _uiState.update { it.copy(accentPalette = palette) }
-        val st = _uiState.value.state ?: return
-        applyIconStyleChange(targetState = st, reloadPack = false, palette = palette)
+        refreshIconStyleOnly(palette = palette)
     }
 
     fun setThemedIconColor(color: ThemedIconColor) {
         uiPrefs.themedIconColor = color
         _uiState.update { it.copy(themedIconColor = color) }
-        val st = _uiState.value.state ?: return
-        applyIconStyleChange(targetState = st, reloadPack = false, themedColor = color)
+        refreshIconStyleOnly(themedColor = color)
     }
 
     fun setThemedOverPack(enabled: Boolean) {
         uiPrefs.themedOverPack = enabled
         _uiState.update { it.copy(themedOverPack = enabled) }
-        val st = _uiState.value.state ?: return
-        applyIconStyleChange(targetState = st, reloadPack = false, themedOverPack = enabled)
+        refreshIconStyleOnly(themedOverPack = enabled)
     }
 
-    fun exportBackupToUri(uri: Uri) {
-        scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                val prefsBlob = uiPrefs.exportAsBackupText()
-                rustCore.dispatch(CoreCommand.ExportBackupFull(prefsBlob))
-                    .mapCatching(PostcardCodec::decodeByteArray)
-                    .mapCatching { bytes ->
-                        val out = context.contentResolver.openOutputStream(uri)
-                            ?: error("Dosya acilamadi")
-                        out.use { it.write(bytes) }
-                        bytes.size
-                    }
-            }
-            res.onSuccess { count ->
-                showStatus(context.getString(R.string.backup_export_ok, count))
-            }.onFailure { err ->
-                showStatus(context.getString(R.string.error_generic, err.message ?: ""))
-            }
-        }
-    }
+    fun exportBackupToUri(uri: Uri) = backupController.exportBackupToUri(uri)
 
-    fun importBackupFromUri(uri: Uri) {
-        scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                val rollbackPrefs = uiPrefs.exportAsBackupText()
-                val rollbackBytes = rustCore.dispatch(CoreCommand.ExportBackupFull(rollbackPrefs))
-                    .mapCatching(PostcardCodec::decodeByteArray)
-                    .getOrNull()
-                try {
-                    val input = context.contentResolver.openInputStream(uri)
-                        ?: error("Dosya okunamadi")
-                    val bytes = input.use { it.readBytes() }
-                    val payload = rustCore.dispatch(CoreCommand.ImportBackupFull(bytes)).getOrThrow()
-                    val restoredPrefs = PostcardCodec.decodeOptionString(payload)
-                    rustCore.saveState(stateFile.absolutePath).getOrThrow()
-                    if (restoredPrefs != null) {
-                        uiPrefs.importFromBackupText(restoredPrefs)
-                    }
-                    val restored = rustCore.getState().getOrNull()
-                    val installedIds = appsManager.loadAllApps()
-                        .map { "${it.packageName}/${it.activityName}#${it.userSerial}" }
-                        .toSet()
-                    val missingApps = restored?.homeItems?.count {
-                        it.kind is HomeItemKind.App && it.kind.key.stableId !in installedIds
-                    } ?: 0
-                    val missingWidgets = restored?.homeItems?.sumOf { item ->
-                        when (val k = item.kind) {
-                            is HomeItemKind.Widget -> if (widgetHost.getWidgetInfo(k.widgetId) == null) 1 else 0
-                            is HomeItemKind.WidgetStack -> k.stack.widgets.count { widgetHost.getWidgetInfo(it.widgetId) == null }
-                            else -> 0
-                        }
-                    } ?: 0
-                    Result.success(Triple(restored, missingApps, missingWidgets))
-                } catch (err: Throwable) {
-                    if (rollbackBytes != null) {
-                        try {
-                            val _rb = rustCore.dispatch(CoreCommand.ImportBackupFull(rollbackBytes)).getOrThrow()
-                            val _sv = rustCore.saveState(stateFile.absolutePath).getOrThrow()
-                            check(_rb.size >= 0 && _sv == Unit)
-                        } catch (_: Throwable) {
-                            // En iyi caba rollback; ana hata asagida raporlanir.
-                        }
-                    }
-                    uiPrefs.importFromBackupText(rollbackPrefs)
-                    Result.failure(err)
-                }
-            }
-            outcome.onSuccess { (restored, missingApps, missingWidgets) ->
-                _uiState.update {
-                    it.copy(
-                        showAtAGlance = uiPrefs.showAtAGlance,
-                        doubleTapAction = uiPrefs.doubleTapAction,
-                        swipeDownAction = uiPrefs.swipeDownAction,
-                        swipeUpAction = uiPrefs.swipeUpAction,
-                        drawerColumns = uiPrefs.drawerColumns,
-                        showDrawerSuggested = uiPrefs.showDrawerSuggested,
-                        showDrawerRecent = uiPrefs.showDrawerRecent,
-                        drawerRowSpacingDp = uiPrefs.drawerRowSpacingDp,
-                        drawerLabelSizeSp = uiPrefs.drawerLabelSizeSp,
-                        drawerBottomAligned = uiPrefs.drawerBottomAligned,
-                        drawerTags = uiPrefs.loadDrawerTags(),
-                        appTagAssignments = uiPrefs.loadAppTagAssignments(),
-                        pageTransitionEffect = uiPrefs.pageTransitionEffect,
-                        dockStyle = uiPrefs.dockStyle,
-                        showHomeSearchBar = uiPrefs.showHomeSearchBar,
-                        wallpaperDimPercent = uiPrefs.wallpaperDimPercent,
-                        accentPalette = uiPrefs.accentPalette,
-                        themedIconColor = uiPrefs.themedIconColor,
-                        themedOverPack = uiPrefs.themedOverPack,
-                    )
-                }
-                if (restored != null) {
-                    applyIconStyleChange(targetState = restored, reloadPack = true)
-                } else {
-                    publishState(null)
-                }
-                if (missingApps > 0 || missingWidgets > 0) {
-                    showStatus(context.getString(R.string.backup_import_missing_report, missingApps, missingWidgets))
-                } else {
-                    showStatus(context.getString(R.string.backup_import_ok))
-                }
-            }.onFailure { err ->
-                showStatus(context.getString(R.string.backup_import_rolled_back, err.message ?: ""))
-            }
-        }
-    }
+    fun importBackupFromUri(uri: Uri) = backupController.importBackupFromUri(uri)
 
     fun openAccessibilitySettings() {
         try {
             val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-        } catch (_: Throwable) {
+        } catch (_: ActivityNotFoundException) {
+            showStatus(context.getString(R.string.error_generic, "Settings"))
+        } catch (_: SecurityException) {
             showStatus(context.getString(R.string.error_generic, "Settings"))
         }
     }
@@ -1372,7 +933,9 @@ class LauncherStateHolder(
         try {
             val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-        } catch (_: Throwable) {
+        } catch (_: ActivityNotFoundException) {
+            showStatus(context.getString(R.string.error_generic, "Notifications"))
+        } catch (_: SecurityException) {
             showStatus(context.getString(R.string.error_generic, "Notifications"))
         }
     }
@@ -1381,7 +944,9 @@ class LauncherStateHolder(
         try {
             val intent = Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-        } catch (_: Throwable) {
+        } catch (_: ActivityNotFoundException) {
+            showStatus(context.getString(R.string.error_generic, "Home"))
+        } catch (_: SecurityException) {
             showStatus(context.getString(R.string.error_generic, "Home"))
         }
     }
@@ -1494,7 +1059,7 @@ class LauncherStateHolder(
 
     fun toggleShowHiddenInDrawer() {
         _uiState.update { it.copy(showHiddenInDrawer = !it.showHiddenInDrawer) }
-        publishState(_uiState.value.state)
+        publishState(_uiState.value.state, revision = lastPublishedRevision.takeIf { it >= 0L })
     }
 
     fun launchTopSearchHit() {
@@ -1518,9 +1083,7 @@ class LauncherStateHolder(
                     _uiState.update { it.copy(drawerOpen = false, searchOpen = false, openFolder = null) }
                     scope.launch {
                         if (persistenceBlocked) {
-                            withContext(Dispatchers.IO) {
-                                rustCore.recordLaunch(entry.key, System.currentTimeMillis())
-                            }
+                            rustCore.recordLaunchInMemory(entry.key, System.currentTimeMillis())
                         } else {
                             rustCore.mutateAndPersist(
                                 stateFile.absolutePath,
@@ -1703,21 +1266,18 @@ class LauncherStateHolder(
     fun setSwipeUpTarget(source: AppCatalogEntry, target: AppCatalogEntry?) {
         _uiState.update { it.copy(swipeUpPickerSource = null) }
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                rustCore.setSwipeUpAction(source.key, target?.key).mapCatching {
-                    rustCore.saveState(stateFile.absolutePath).getOrThrow()
-                    rustCore.getState().getOrNull()
-                }
-            }
-            res.onSuccess { st ->
-                publishState(st)
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.SetSwipeUpAction(source.key, target?.key),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
                 showStatus(
                     context.getString(
                         if (target != null) R.string.swipe_up_saved_ok else R.string.swipe_up_cleared_ok,
                     ),
                 )
-            }.onFailure {
-                showStatus(context.getString(R.string.error_generic, it.message ?: ""))
+            }.onFailure { err ->
+                handlePersistFailure(err)
             }
         }
     }
@@ -1943,7 +1503,9 @@ class LauncherStateHolder(
                     if (err is PersistStateException && err.snapshot != null) {
                         publishState(err.snapshot.state, revision = err.snapshot.revision)
                     } else {
-                        publishState(currentState)
+                        rustCore.getStateSnapshot().onSuccess { snap ->
+                            publishState(snap.state, revision = snap.revision)
+                        }
                     }
                     handlePersistFailure(err, publishFallback = false)
                 }
@@ -2064,7 +1626,7 @@ class LauncherStateHolder(
     }
 
     fun destroy() {
-        appsManager.unregisterPackageCallback()
+        catalogSyncController.destroy()
         scope.cancel()
     }
 }
