@@ -1,4 +1,4 @@
-# Mutlu
+# Mutlu Launcher
 
 [![CI](https://github.com/hypf1xy/mutlu/actions/workflows/ci.yml/badge.svg)](https://github.com/hypf1xy/mutlu/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
