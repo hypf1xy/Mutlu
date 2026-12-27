@@ -1,0 +1,726 @@
+package com.hafif.launcher
+
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentCallbacks2
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ComposeFoundationFlags
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hafif.launcher.bridge.ThemeMode
+import com.hafif.launcher.di.AppContainer
+import com.hafif.launcher.platform.CrashRecorder
+import com.hafif.launcher.platform.GestureAction
+import com.hafif.launcher.platform.NotificationDotService
+import com.hafif.launcher.platform.NotificationBadgeMode
+import com.hafif.launcher.platform.WidgetProviderOption
+import com.hafif.launcher.ui.LauncherStateHolder
+import com.hafif.launcher.ui.components.IconStyleState
+import com.hafif.launcher.ui.components.LocalIconStyle
+import com.hafif.launcher.ui.components.LocalNotificationBadgeState
+import com.hafif.launcher.ui.components.NotificationBadgeState
+import com.hafif.launcher.ui.drawer.AppDrawerSheet
+import com.hafif.launcher.ui.home.WidgetPickerDialog
+import com.hafif.launcher.ui.home.WorkspaceScreen
+import com.hafif.launcher.ui.search.SearchOverlay
+import com.hafif.launcher.ui.settings.QuickMenuDialog
+import com.hafif.launcher.ui.settings.RenameDialog
+import com.hafif.launcher.ui.settings.SettingsScreen
+import com.hafif.launcher.ui.settings.SwipeUpAppPickerDialog
+import com.hafif.launcher.ui.theme.LauncherTheme
+import java.util.function.Consumer
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlin.math.ceil
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+private data class PendingWidget(val widgetId: Int, val option: WidgetProviderOption, val pinRequest: LauncherApps.PinItemRequest? = null)
+
+class MainActivity : ComponentActivity() {
+    private lateinit var container: AppContainer
+    private lateinit var stateHolder: LauncherStateHolder
+
+    override fun onStart() {
+        super.onStart()
+        if (::container.isInitialized) {
+            container.widgetHost.startListening()
+            container.torchController.start()
+        }
+    }
+
+    override fun onStop() {
+        if (::container.isInitialized) {
+            container.widgetHost.stopListening()
+            container.torchController.stop()
+        }
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::stateHolder.isInitialized) {
+            if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+                stateHolder.onHomeIntent()
+            }
+            stateHolder.onPinItemIntent(intent)
+        }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Compose BOM 2026.12.00 Issue #595522902 gecici cozumu
+        ComposeFoundationFlags.isPreferDefaultCacheWindowOverPrefetchStrategyLazyGrid = false
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        CrashRecorder.install(applicationContext)
+
+        container = AppContainer(applicationContext)
+        stateHolder = LauncherStateHolder(
+            context = applicationContext,
+            rustCore = container.rustCore,
+            appsManager = container.appsManager,
+            iconCache = container.iconCache,
+            iconPackManager = container.iconPackManager,
+            widgetHost = container.widgetHost,
+            uiPrefs = container.uiPrefs,
+            torchController = container.torchController,
+            stateFile = container.stateFile,
+        )
+        stateHolder.initialize()
+        stateHolder.onPinItemIntent(intent)
+
+        setContent {
+            val uiState by stateHolder.uiState.collectAsStateWithLifecycle()
+            val activeNotifPackages by NotificationDotService.activePackages.collectAsStateWithLifecycle()
+            val activeNotifCounts by NotificationDotService.activePackageCounts.collectAsStateWithLifecycle()
+            val settings = uiState.state?.settings
+            val lifecycleOwner = LocalLifecycleOwner.current
+            var pendingWidget by remember { mutableStateOf<PendingWidget?>(null) }
+
+            val roleLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) {
+                stateHolder.refreshRuntimeStatuses()
+            }
+
+            val configureWidgetLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val pending = pendingWidget
+                pendingWidget = null
+                if (pending != null) {
+                    if (result.resultCode == Activity.RESULT_OK) {
+                        val stackTarget = uiState.stackTargetHomeItemId
+                        if (stackTarget != null) {
+                            stateHolder.addWidgetToStack(stackTarget, pending.widgetId, pending.option.info.provider)
+                        } else {
+                            stateHolder.placeBoundWidget(
+                                pending.widgetId,
+                                pending.option.info.provider,
+                                pending.option.spanX,
+                                pending.option.spanY,
+                            )
+                        }
+                    } else {
+                        container.widgetHost.deleteWidgetId(pending.widgetId)
+                    }
+                }
+            }
+
+            val bindWidgetLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val pending = pendingWidget ?: return@rememberLauncherForActivityResult
+                if (result.resultCode == Activity.RESULT_OK) {
+                    val pinReq = pending.pinRequest
+                    if (pinReq != null) {
+                        val extras = Bundle().apply {
+                            putInt(AppWidgetManager.EXTRA_APPWIDGET_ID, pending.widgetId)
+                        }
+                        if (!runCatching { pinReq.accept(extras) }.getOrDefault(false)) {
+                            pendingWidget = null
+                            container.widgetHost.deleteWidgetId(pending.widgetId)
+                            stateHolder.showBindDenied()
+                            return@rememberLauncherForActivityResult
+                        }
+                    }
+                    val cfgIntent = container.widgetHost.createConfigureIntent(pending.widgetId, pending.option.info)
+                    if (cfgIntent != null) {
+                        runCatching { configureWidgetLauncher.launch(cfgIntent) }.onFailure {
+                            pendingWidget = null
+                            container.widgetHost.deleteWidgetId(pending.widgetId)
+                            stateHolder.showWidgetLaunchFailed()
+                        }
+                    } else {
+                        pendingWidget = null
+                        val stackTarget = uiState.stackTargetHomeItemId
+                        if (stackTarget != null) {
+                            stateHolder.addWidgetToStack(stackTarget, pending.widgetId, pending.option.info.provider)
+                        } else {
+                            stateHolder.placeBoundWidget(
+                                pending.widgetId,
+                                pending.option.info.provider,
+                                pending.option.spanX,
+                                pending.option.spanY,
+                            )
+                        }
+                    }
+                } else {
+                    pendingWidget = null
+                    container.widgetHost.deleteWidgetId(pending.widgetId)
+                    stateHolder.showBindDenied()
+                }
+            }
+
+            val exportBackupLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+            ) { uri ->
+                if (uri != null) stateHolder.exportBackupToUri(uri)
+            }
+
+            val importBackupLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) stateHolder.importBackupFromUri(uri)
+            }
+
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        stateHolder.refreshRuntimeStatuses()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            val hasOuterOverlay = !uiState.settingsOpen && (
+                uiState.renameTarget != null ||
+                    uiState.swipeUpPickerSource != null ||
+                    uiState.contextMenuTarget != null ||
+                    uiState.widgetPickerOpen ||
+                    uiState.workspaceMenuOpen ||
+                    uiState.editingWidgetId != null ||
+                    uiState.openFolder != null ||
+                    uiState.draggingHomeItem != null ||
+                    uiState.searchOpen ||
+                    uiState.drawerOpen
+                )
+
+            BackHandler(enabled = hasOuterOverlay) {
+                when {
+                    uiState.renameTarget != null -> stateHolder.dismissRenameDialog()
+                    uiState.swipeUpPickerSource != null -> stateHolder.dismissSwipeUpPicker()
+                    uiState.contextMenuTarget != null -> stateHolder.closeContextMenu()
+                    uiState.widgetPickerOpen -> stateHolder.closeWidgetPicker()
+                    uiState.workspaceMenuOpen -> stateHolder.setWorkspaceMenuOpen(false)
+                    uiState.editingWidgetId != null -> stateHolder.setEditingWidgetId(null)
+                    uiState.openFolder != null -> stateHolder.openFolder(null)
+                    uiState.draggingHomeItem != null -> stateHolder.cancelDragging()
+                    uiState.searchOpen -> stateHolder.setSearchOpen(false)
+                    uiState.drawerOpen -> stateHolder.setDrawerOpen(false)
+                }
+            }
+
+            LaunchedEffect(uiState.statusMessage) {
+                if (uiState.statusMessage != null) {
+                    delay(2600L)
+                    stateHolder.clearStatusMessage()
+                }
+            }
+
+            val iconStyle = IconStyleState(
+                epoch = uiState.iconThemeEpoch,
+                styleSignature = uiState.iconStyleSignature,
+                activePack = uiState.activeIconPack,
+                scalePercent = settings?.iconScalePercent?.toInt() ?: 100,
+            )
+            var crossWindowBlurSupported by remember {
+                mutableStateOf(
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        windowManager.isCrossWindowBlurEnabled,
+                )
+            }
+            DisposableEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val listener = Consumer<Boolean> { enabled ->
+                        crossWindowBlurSupported = enabled
+                    }
+                    windowManager.addCrossWindowBlurEnabledListener(mainExecutor, listener)
+                    onDispose {
+                        windowManager.removeCrossWindowBlurEnabledListener(listener)
+                    }
+                } else {
+                    onDispose {}
+                }
+            }
+
+            val scope = rememberCoroutineScope()
+            val density = LocalDensity.current
+            val screenHeightPx = with(density) {
+                LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(600f)
+            }
+            val drawerDragRangePx = screenHeightPx * 0.36f
+            val drawerProgress = remember { Animatable(if (uiState.drawerOpen) 1f else 0f) }
+            var isDraggingDrawer by remember { mutableStateOf(false) }
+
+            LaunchedEffect(uiState.drawerOpen) {
+                if (isDraggingDrawer) return@LaunchedEffect
+                val target = if (uiState.drawerOpen) 1f else 0f
+                drawerProgress.animateTo(
+                    targetValue = target,
+                    animationSpec = if (uiState.drawerOpen) {
+                        spring(dampingRatio = 0.86f, stiffness = 420f)
+                    } else {
+                        spring(dampingRatio = 0.92f, stiffness = 500f)
+                    },
+                )
+            }
+
+            val onDrawerPullDelta: (Float) -> Unit = { deltaY ->
+                isDraggingDrawer = true
+                val next = (drawerProgress.value - deltaY / drawerDragRangePx).coerceIn(0f, 1f)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    drawerProgress.snapTo(next)
+                }
+            }
+            val onDrawerPullSettle: (Float) -> Unit = { velocityY ->
+                val shouldOpen = velocityY < -420f || (velocityY <= 420f && drawerProgress.value > 0.24f)
+                stateHolder.setDrawerOpen(shouldOpen)
+                scope.launch {
+                    try {
+                        drawerProgress.animateTo(
+                            targetValue = if (shouldOpen) 1f else 0f,
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 440f),
+                        )
+                    } finally {
+                        isDraggingDrawer = false
+                    }
+                }
+            }
+
+            val searchProgress by animateFloatAsState(
+                targetValue = if (uiState.searchOpen) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f),
+                label = "searchProgress",
+            )
+            val blurAllowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                (settings?.blurEnabled ?: true)
+            val blurActive = blurAllowed && crossWindowBlurSupported &&
+                (drawerProgress.value > 0.01f || searchProgress > 0.01f)
+            val overlayProgress = maxOf(drawerProgress.value, searchProgress)
+
+            LaunchedEffect(blurAllowed, crossWindowBlurSupported) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    snapshotFlow {
+                        if (blurAllowed && crossWindowBlurSupported) {
+                            (maxOf(drawerProgress.value, searchProgress) * 76f).toInt().coerceIn(0, 76)
+                        } else {
+                            0
+                        }
+                    }
+                        .distinctUntilChanged()
+                        .collect { radiusPx ->
+                            val attrs = window.attributes
+                            val wantsFlag = radiusPx > 0
+                            val hasFlag = (attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0
+                            if (wantsFlag != hasFlag || attrs.blurBehindRadius != radiusPx) {
+                                if (wantsFlag) {
+                                    attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                                } else {
+                                    attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                                }
+                                attrs.blurBehindRadius = radiusPx
+                                window.attributes = attrs
+                            }
+                        }
+                }
+            }
+
+            CompositionLocalProvider(LocalIconStyle provides iconStyle, LocalNotificationBadgeState provides NotificationBadgeState(
+                    showNumbers = uiState.notificationBadgeMode == NotificationBadgeMode.Count,
+                    countsByPackage = activeNotifCounts,
+                )) {
+                LauncherTheme(
+                    themeMode = settings?.themeMode ?: ThemeMode.System,
+                    useDynamicColor = settings?.useDynamicColor ?: true,
+                    accentPalette = uiState.accentPalette,
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (uiState.ready) {
+                            WorkspaceScreen(
+                                uiState = uiState,
+                                stateHolder = stateHolder,
+                                iconCache = container.iconCache,
+                                appsManager = container.appsManager,
+                                widgetHost = container.widgetHost,
+                                torchController = container.torchController,
+                                activeNotifPackages = activeNotifPackages,
+                                onRequestDefaultHome = {
+                                    roleLauncher.launch(container.appsManager.createDefaultHomeIntent())
+                                },
+                                onDrawerPullDelta = onDrawerPullDelta,
+                                onDrawerPullSettle = onDrawerPullSettle,
+                                modifier = Modifier.graphicsLayer {
+                                    val p = overlayProgress
+                                    val sc = 1f - 0.06f * p
+                                    scaleX = sc
+                                    scaleY = sc
+                                    alpha = 1f - 0.25f * p
+                                    renderEffect = if (blurAllowed && p > 0.02f) {
+                                        val r = p * 34f
+                                        BlurEffect(
+                                            renderEffect = null,
+                                            radiusX = r,
+                                            radiusY = r,
+                                            edgeTreatment = TileMode.Clamp,
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                },
+                            )
+                        }
+
+                        if (uiState.drawerOpen || drawerProgress.value > 0.004f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val p = drawerProgress.value.coerceIn(0f, 1f)
+                                        translationY = (1f - p) * size.height * 0.72f
+                                        alpha = (p * 1.45f).coerceIn(0f, 1f)
+                                    },
+                            ) {
+                                AppDrawerSheet(
+                                    uiState = uiState,
+                                    stateHolder = stateHolder,
+                                    iconCache = container.iconCache,
+                                    appsManager = container.appsManager,
+                                    blurActive = blurActive,
+                                    activeNotifPackages = activeNotifPackages,
+                                    drawerProgressProvider = { drawerProgress.value },
+                                    onPullDelta = onDrawerPullDelta,
+                                    onPullSettle = onDrawerPullSettle,
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = uiState.searchOpen,
+                            enter = fadeIn(animationSpec = tween(160)) +
+                                slideInVertically(
+                                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f),
+                                ) { it / 6 },
+                            exit = fadeOut(animationSpec = tween(120)) +
+                                slideOutVertically(animationSpec = tween(140)) { it / 6 },
+                        ) {
+                            SearchOverlay(
+                                uiState = uiState,
+                                stateHolder = stateHolder,
+                                iconCache = container.iconCache,
+                                appsManager = container.appsManager,
+                                blurActive = blurActive,
+                            )
+                        }
+
+                        if (uiState.settingsOpen) {
+                            SettingsScreen(
+                                uiState = uiState,
+                                stateHolder = stateHolder,
+                                onClose = { stateHolder.setSettingsOpen(false) },
+                                onExportBackup = { exportBackupLauncher.launch("hafif-launcher-backup.lcfg") },
+                                onImportBackup = { importBackupLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
+                            )
+                        }
+
+                        uiState.pendingPinRequest?.let { pinReq ->
+                            if (pinReq.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT) {
+                                val info = pinReq.shortcutInfo
+                                val label = info?.shortLabel?.toString()?.takeIf { it.isNotBlank() }
+                                    ?: info?.longLabel?.toString()
+                                    ?: info?.id.orEmpty()
+                                AlertDialog(
+                                    onDismissRequest = stateHolder::dismissPinRequest,
+                                    title = { Text(stringResource(R.string.pin_shortcut_title)) },
+                                    text = { Text(label) },
+                                    confirmButton = {
+                                        TextButton(onClick = stateHolder::confirmPendingPinShortcut) {
+                                            Text(stringResource(R.string.menu_add_home))
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = stateHolder::dismissPinRequest) {
+                                            Text(stringResource(R.string.cancel))
+                                        }
+                                    },
+                                )
+                            } else if (pinReq.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_APPWIDGET) {
+                                val info = pinReq.getAppWidgetProviderInfo(this@MainActivity)
+                                val label = info?.loadLabel(packageManager).orEmpty().ifBlank { info?.provider?.packageName.orEmpty() }
+                                AlertDialog(
+                                    onDismissRequest = stateHolder::dismissPinRequest,
+                                    title = { Text(stringResource(R.string.pin_widget_title)) },
+                                    text = { Text(label) },
+                                    confirmButton = {
+                                        TextButton(
+                                            onClick = {
+                                                stateHolder.dismissPinRequest()
+                                                if (info == null || !pinReq.isValid) {
+                                                    stateHolder.showWidgetLaunchFailed()
+                                                    return@TextButton
+                                                }
+                                                val grid = uiState.state?.grid
+                                                val cols = (grid?.columns?.toInt() ?: 4).coerceAtLeast(1)
+                                                val rows = (grid?.rows?.toInt() ?: 5).coerceAtLeast(1)
+                                                val spanX = ceil((info.minWidth + 30.0) / 70.0).toInt().coerceIn(1, cols)
+                                                val spanY = ceil((info.minHeight + 30.0) / 70.0).toInt().coerceIn(1, rows)
+                                                val option = WidgetProviderOption(info, info.provider.packageName, label, spanX, spanY)
+                                                val widgetId = container.widgetHost.allocateWidgetId()
+                                                if (container.widgetHost.tryBindWidget(widgetId, info.provider)) {
+                                                    val extras = Bundle().apply {
+                                                        putInt(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                                                    }
+                                                    if (!runCatching { pinReq.accept(extras) }.getOrDefault(false)) {
+                                                        container.widgetHost.deleteWidgetId(widgetId)
+                                                        stateHolder.showBindDenied()
+                                                        return@TextButton
+                                                    }
+                                                    val cfgIntent = container.widgetHost.createConfigureIntent(widgetId, info)
+                                                    if (cfgIntent != null) {
+                                                        pendingWidget = PendingWidget(widgetId, option)
+                                                        runCatching { configureWidgetLauncher.launch(cfgIntent) }.onFailure {
+                                                            pendingWidget = null
+                                                            container.widgetHost.deleteWidgetId(widgetId)
+                                                            stateHolder.showWidgetLaunchFailed()
+                                                        }
+                                                    } else {
+                                                        stateHolder.placeBoundWidget(widgetId, info.provider, spanX, spanY)
+                                                    }
+                                                } else {
+                                                    pendingWidget = PendingWidget(widgetId, option, pinRequest = pinReq)
+                                                    runCatching {
+                                                        bindWidgetLauncher.launch(
+                                                            container.widgetHost.createBindIntent(widgetId, info.provider),
+                                                        )
+                                                    }.onFailure {
+                                                        pendingWidget = null
+                                                        container.widgetHost.deleteWidgetId(widgetId)
+                                                        stateHolder.showWidgetLaunchFailed()
+                                                    }
+                                                }
+                                            },
+                                        ) {
+                                            Text(stringResource(R.string.menu_add_home))
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = stateHolder::dismissPinRequest) {
+                                            Text(stringResource(R.string.cancel))
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
+                        uiState.shortcutRemoveTarget?.let { (_, ref) ->
+                            AlertDialog(
+                                onDismissRequest = stateHolder::dismissRemoveShortcut,
+                                title = { Text(stringResource(R.string.shortcut_remove_title)) },
+                                text = { Text(ref.label) },
+                                confirmButton = {
+                                    TextButton(onClick = stateHolder::confirmRemoveShortcut) {
+                                        Text(stringResource(R.string.widget_remove), color = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = stateHolder::dismissRemoveShortcut) {
+                                        Text(stringResource(R.string.cancel))
+                                    }
+                                },
+                            )
+                        }
+
+                        if (uiState.widgetPickerOpen) {
+                            WidgetPickerDialog(
+                                widgets = uiState.installedWidgets,
+                                onDismiss = {
+                                    stateHolder.clearStackTarget()
+                                    stateHolder.closeWidgetPicker()
+                                },
+                                onSelect = { option ->
+                                    stateHolder.closeWidgetPicker()
+                                    val widgetId = container.widgetHost.allocateWidgetId()
+                                    val pending = PendingWidget(widgetId, option)
+                                    pendingWidget = pending
+                                    if (container.widgetHost.tryBindWidget(widgetId, option.info.provider)) {
+                                        val cfgIntent = container.widgetHost.createConfigureIntent(widgetId, option.info)
+                                        if (cfgIntent != null) {
+                                            runCatching { configureWidgetLauncher.launch(cfgIntent) }.onFailure {
+                                                pendingWidget = null
+                                                container.widgetHost.deleteWidgetId(widgetId)
+                                                stateHolder.showWidgetLaunchFailed()
+                                            }
+                                        } else {
+                                            pendingWidget = null
+                                            val stackTarget = uiState.stackTargetHomeItemId
+                                            if (stackTarget != null) {
+                                                stateHolder.addWidgetToStack(stackTarget, widgetId, option.info.provider)
+                                            } else {
+                                                stateHolder.placeBoundWidget(
+                                                    widgetId,
+                                                    option.info.provider,
+                                                    option.spanX,
+                                                    option.spanY,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        runCatching {
+                                            bindWidgetLauncher.launch(
+                                                container.widgetHost.createBindIntent(widgetId, option.info.provider),
+                                            )
+                                        }.onFailure {
+                                            pendingWidget = null
+                                            container.widgetHost.deleteWidgetId(widgetId)
+                                            stateHolder.showWidgetLaunchFailed()
+                                        }
+                                    }
+                                },
+                            )
+                        }
+
+                        val menuTarget = uiState.contextMenuTarget
+                        if (menuTarget != null) {
+                            QuickMenuDialog(
+                                target = menuTarget,
+                                shortcuts = uiState.contextMenuShortcuts,
+                                appsByKey = uiState.appsByKey,
+                                swipeUpMap = uiState.swipeUpMap,
+                                stateHolder = stateHolder,
+                            )
+                        }
+
+                        val renameTarget = uiState.renameTarget
+                        if (renameTarget != null) {
+                            RenameDialog(
+                                target = renameTarget,
+                                onDismiss = stateHolder::dismissRenameDialog,
+                                onSubmit = { text -> stateHolder.submitRename(renameTarget, text) },
+                            )
+                        }
+
+                        val swipeUpSource = uiState.swipeUpPickerSource
+                        if (swipeUpSource != null) {
+                            SwipeUpAppPickerDialog(
+                                source = swipeUpSource,
+                                apps = uiState.drawerApps,
+                                hasExisting = swipeUpSource.key.stableId in uiState.swipeUpMap,
+                                onDismiss = stateHolder::dismissSwipeUpPicker,
+                                onSelect = { target -> stateHolder.setSwipeUpTarget(swipeUpSource, target) },
+                            )
+                        }
+
+                        val statusMsg = uiState.statusMessage
+                        if (statusMsg != null) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.inverseSurface,
+                                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 84.dp),
+                            ) {
+                                Text(
+                                    text = statusMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::container.isInitialized) {
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+                container.iconCache.trimAll()
+            } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+                container.iconCache.trimToHalf()
+            }
+        }
+    }
+
+    @Deprecated("Android sistem düşük bellek geri çağrısı")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::container.isInitialized) {
+            container.iconCache.trimAll()
+        }
+    }
+
+    override fun onDestroy() {
+        if (::stateHolder.isInitialized) {
+            stateHolder.destroy()
+        }
+        super.onDestroy()
+    }
+}

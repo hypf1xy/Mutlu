@@ -1,0 +1,511 @@
+package com.hafif.launcher.ui.settings
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.hafif.launcher.R
+import com.hafif.launcher.bridge.AppCatalogEntry
+import com.hafif.launcher.bridge.AppKey
+import com.hafif.launcher.platform.AppShortcutItem
+import com.hafif.launcher.ui.ContextMenuTarget
+import com.hafif.launcher.ui.LauncherStateHolder
+import com.hafif.launcher.ui.RenameTarget
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+fun QuickMenuDialog(
+    target: ContextMenuTarget,
+    shortcuts: List<AppShortcutItem>,
+    appsByKey: Map<String, AppCatalogEntry>,
+    swipeUpMap: Map<String, AppKey>,
+    stateHolder: LauncherStateHolder,
+) {
+    val title = when (target) {
+        is ContextMenuTarget.AppFromHome -> target.entry.displayLabel
+        is ContextMenuTarget.AppFromDrawer -> target.entry.displayLabel
+        is ContextMenuTarget.AppFromDock -> target.entry.displayLabel
+        is ContextMenuTarget.AppFromFolder -> target.entry.displayLabel
+        is ContextMenuTarget.FolderFromHome -> target.folder.title
+        is ContextMenuTarget.FolderFromDock -> target.folder.title
+    }
+    val entry = when (target) {
+        is ContextMenuTarget.AppFromHome -> target.entry
+        is ContextMenuTarget.AppFromDrawer -> target.entry
+        is ContextMenuTarget.AppFromDock -> target.entry
+        is ContextMenuTarget.AppFromFolder -> target.entry
+        is ContextMenuTarget.FolderFromHome, is ContextMenuTarget.FolderFromDock -> null
+    }
+    val boundTargetLabel = entry?.let { e ->
+        swipeUpMap[e.key.stableId]?.let { tk -> appsByKey[tk.stableId]?.displayLabel }
+    }
+
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(target) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f))
+    }
+
+    val density = LocalDensity.current
+    var menuSize by remember { mutableStateOf(IntSize.Zero) }
+    val dismissInteraction = remember { MutableInteractionSource() }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val rootW = with(density) { maxWidth.toPx() }
+        val rootH = with(density) { maxHeight.toPx() }
+        val marginPx = with(density) { 12.dp.toPx() }
+        val gapPx = with(density) { 10.dp.toPx() }
+        val topSafePx = with(density) { 42.dp.toPx() }
+        val botSafePx = with(density) { 36.dp.toPx() }
+
+        val anchor = target.anchor
+        val mw = menuSize.width.toFloat().takeIf { it > 0f } ?: with(density) { 248.dp.toPx() }
+        val mh = menuSize.height.toFloat().takeIf { it > 0f } ?: with(density) { 300.dp.toPx() }
+
+        val showAbove = if (anchor != null) {
+            val spaceBelow = rootH - botSafePx - anchor.bottom
+            spaceBelow < mh + gapPx && anchor.top - topSafePx > spaceBelow
+        } else {
+            false
+        }
+
+        val offsetX = if (anchor != null) {
+            (anchor.centerX - mw * 0.5f).coerceIn(marginPx, (rootW - mw - marginPx).coerceAtLeast(marginPx))
+        } else {
+            (rootW - mw) * 0.5f
+        }
+        val offsetY = if (anchor != null) {
+            if (showAbove) {
+                (anchor.top - mh - gapPx).coerceAtLeast(topSafePx)
+            } else {
+                (anchor.bottom + gapPx).coerceAtMost((rootH - mh - botSafePx).coerceAtLeast(topSafePx))
+            }
+        } else {
+            ((rootH - mh) * 0.5f).coerceAtLeast(topSafePx)
+        }
+        val pivotX = if (anchor != null && mw > 0f) {
+            ((anchor.centerX - offsetX) / mw).coerceIn(0.15f, 0.85f)
+        } else {
+            0.5f
+        }
+        val pivotY = if (anchor != null) (if (showAbove) 1f else 0f) else 0.5f
+
+        // Hafif arka plan karartma (ikon dokunma sürüklemesine geçerse anında kaybolur)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value }
+                .background(Color.Black.copy(alpha = 0.24f))
+                .clickable(
+                    interactionSource = dismissInteraction,
+                    indication = null,
+                    onClick = stateHolder::closeContextMenu,
+                ),
+        )
+
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 14.dp,
+            border = BorderStroke(
+                0.85.dp,
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f)),
+                ),
+            ),
+            modifier = Modifier
+                .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                .widthIn(min = 216.dp, max = 268.dp)
+                .heightIn(max = 460.dp)
+                .onSizeChanged { menuSize = it }
+                .graphicsLayer {
+                    val p = progress.value
+                    val sc = 0.86f + 0.14f * p
+                    scaleX = sc
+                    scaleY = sc
+                    alpha = p.coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(pivotX, pivotY)
+                },
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 10.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (entry?.isArchived == true) {
+                        Text(
+                            text = stringResource(R.string.archived_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
+                if (shortcuts.isNotEmpty()) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.menu_shortcuts),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+                    )
+                    shortcuts.forEach { sc ->
+                        MenuRow(label = sc.label) { stateHolder.launchShortcut(sc) }
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                when (target) {
+                    is ContextMenuTarget.AppFromHome -> {
+                        if (target.entry.isArchived) {
+                            MenuRow(stringResource(R.string.menu_restore)) {
+                                stateHolder.closeContextMenu()
+                                stateHolder.launchApp(target.entry)
+                            }
+                        }
+                        MenuRow(stringResource(R.string.menu_move)) {
+                            stateHolder.startDraggingHomeItem(target.item)
+                        }
+                        MenuRow(stringResource(R.string.menu_pin_dock)) {
+                            stateHolder.pinAppToDock(target.entry)
+                        }
+                        MenuRow(stringResource(R.string.menu_remove_home)) {
+                            stateHolder.removeHomeItem(target.item)
+                        }
+                    }
+                    is ContextMenuTarget.AppFromDrawer -> {
+                        if (target.entry.isArchived) {
+                            MenuRow(stringResource(R.string.menu_restore)) {
+                                stateHolder.closeContextMenu()
+                                stateHolder.launchApp(target.entry)
+                            }
+                        }
+                        MenuRow(stringResource(R.string.menu_add_home)) {
+                            stateHolder.addAppToHome(target.entry)
+                        }
+                        MenuRow(stringResource(R.string.menu_pin_dock)) {
+                            stateHolder.pinAppToDock(target.entry)
+                        }
+                        MenuRow(stringResource(R.string.menu_tags)) {
+                            stateHolder.openAppTagDialog(target.entry)
+                        }
+                    }
+                    is ContextMenuTarget.AppFromDock -> {
+                        MenuRow(stringResource(R.string.menu_remove_dock)) {
+                            stateHolder.unpinDockSlot(target.slot)
+                        }
+                    }
+                    is ContextMenuTarget.AppFromFolder -> {
+                        MenuRow(stringResource(R.string.menu_remove_from_folder)) {
+                            stateHolder.removeAppFromFolder(target.folder, target.entry)
+                        }
+                        MenuRow(stringResource(R.string.menu_add_home)) {
+                            stateHolder.addAppToHome(target.entry)
+                        }
+                        MenuRow(stringResource(R.string.menu_pin_dock)) {
+                            stateHolder.pinAppToDock(target.entry)
+                        }
+                    }
+                    is ContextMenuTarget.FolderFromHome -> {
+                        MenuRow(stringResource(R.string.menu_open_folder)) {
+                            stateHolder.closeContextMenu()
+                            stateHolder.openFolder(target.folder, target.anchor)
+                        }
+                        MenuRow(stringResource(R.string.menu_rename)) {
+                            stateHolder.openRenameFolderDialog(target.folder)
+                        }
+                        MenuRow(
+                            stringResource(
+                                if (target.folder.coverMode) R.string.menu_cover_mode_on else R.string.menu_cover_mode_off,
+                            ),
+                        ) {
+                            stateHolder.closeContextMenu()
+                            stateHolder.toggleFolderCoverMode(target.folder)
+                        }
+                        MenuRow(stringResource(R.string.menu_move)) {
+                            stateHolder.startDraggingHomeItem(target.item)
+                        }
+                        MenuRow(stringResource(R.string.menu_remove_home)) {
+                            stateHolder.removeHomeItem(target.item)
+                        }
+                    }
+                    is ContextMenuTarget.FolderFromDock -> {
+                        MenuRow(stringResource(R.string.menu_open_folder)) {
+                            stateHolder.closeContextMenu()
+                            stateHolder.openFolder(target.folder, target.anchor)
+                        }
+                        MenuRow(stringResource(R.string.menu_rename)) {
+                            stateHolder.openRenameFolderDialog(target.folder)
+                        }
+                        MenuRow(
+                            stringResource(
+                                if (target.folder.coverMode) R.string.menu_cover_mode_on else R.string.menu_cover_mode_off,
+                            ),
+                        ) {
+                            stateHolder.closeContextMenu()
+                            stateHolder.toggleFolderCoverMode(target.folder)
+                        }
+                        MenuRow(stringResource(R.string.menu_remove_dock)) {
+                            stateHolder.unpinDockSlot(target.slot)
+                        }
+                    }
+                }
+
+                if (entry != null) {
+                    MenuRow(stringResource(R.string.menu_rename)) {
+                        stateHolder.openRenameAppDialog(entry)
+                    }
+                    MenuRow(
+                        label = stringResource(R.string.menu_swipe_up_action),
+                        subtitle = boundTargetLabel?.let { stringResource(R.string.menu_swipe_up_set_sub, it) },
+                    ) {
+                        stateHolder.openSwipeUpPicker(entry)
+                    }
+                    MenuRow(
+                        label = stringResource(
+                            if (entry.isHidden) R.string.menu_unhide else R.string.menu_hide,
+                        ),
+                    ) { stateHolder.toggleAppHidden(entry) }
+                    MenuRow(stringResource(R.string.menu_app_info)) {
+                        stateHolder.openAppInfo(entry)
+                    }
+                    MenuRow(stringResource(R.string.menu_uninstall), isDanger = true) {
+                        stateHolder.uninstallApp(entry)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RenameDialog(
+    target: RenameTarget,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    val isApp = target is RenameTarget.App
+    val initialText = when (target) {
+        is RenameTarget.App -> target.entry.displayLabel
+        is RenameTarget.Folder -> target.folder.title
+    }
+    val textState = rememberTextFieldState(initialText = initialText)
+    val canSave = isApp || textState.text.toString().trim().isNotEmpty()
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(30.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(if (isApp) R.string.rename_app_title else R.string.rename_folder_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                OutlinedTextField(
+                    state = textState,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    shape = RoundedCornerShape(20.dp),
+                    placeholder = { Text(stringResource(R.string.rename_hint)) },
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isApp) {
+                        TextButton(onClick = { onSubmit("") }) {
+                            Text(stringResource(R.string.rename_reset))
+                        }
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                    Button(
+                        enabled = canSave,
+                        onClick = { onSubmit(textState.text.toString()) },
+                    ) {
+                        Text(stringResource(R.string.save))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SwipeUpAppPickerDialog(
+    source: AppCatalogEntry,
+    apps: List<AppCatalogEntry>,
+    hasExisting: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (AppCatalogEntry?) -> Unit,
+) {
+    val filterState = rememberTextFieldState("")
+    val trLocale = remember { Locale.forLanguageTag("tr-TR") }
+    val needle = filterState.text.toString().trim().lowercase(trLocale)
+    val filtered = remember(apps, source.key.stableId, needle) {
+        apps.filter {
+            it.key.stableId != source.key.stableId &&
+                (needle.isEmpty() || it.displayLabel.lowercase(trLocale).contains(needle))
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(30.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.swipe_up_picker_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                OutlinedTextField(
+                    state = filterState,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    shape = RoundedCornerShape(50),
+                    placeholder = { Text(stringResource(R.string.search_hint)) },
+                    trailingIcon = {
+                        if (filterState.text.isNotEmpty()) {
+                            TextButton(onClick = { filterState.clearText() }) { Text("×") }
+                        }
+                    },
+                )
+                if (hasExisting) {
+                    TextButton(
+                        onClick = { onSelect(null) },
+                        modifier = Modifier.align(Alignment.Start),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.swipe_up_clear),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                    items(filtered, key = { it.key.stableId }) { app ->
+                        MenuRow(label = app.displayLabel) { onSelect(app) }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(
+    label: String,
+    subtitle: String? = null,
+    isDanger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 42.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

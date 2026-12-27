@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: "1.101.0"
+  NDK_VERSION: "30.0.16248370"
+  CARGO_NDK_VERSION: "4.1.2"
+  CARGO_BUILD_WARNINGS: "deny"
+
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Format kontrolü
+        working-directory: core
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        working-directory: core
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Birim testleri
+        working-directory: core
+        run: cargo test --locked
+      - name: Lisans ve güvenlik taraması (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: core/Cargo.toml
+          config: core/deny.toml
+          command: check advisories bans licenses sources
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Android SDK paketleri (API 37.1, Build Tools 37.0.0, NDK r30)
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.1" \
+            "build-tools;37.0.0" \
+            "ndk;${NDK_VERSION}"
+      - name: cargo-ndk kur
+        run: cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
+      - name: Debug derleme + JVM test + Lint + R8 Config Analizi + Release
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+        run: |
+          chmod +x scripts/build-rust.sh scripts/release-report.sh gradlew
+          ./gradlew assembleDebug testDebugUnitTest lintDebug :app:analyzeReleaseR8Config assembleRelease -PrustReleaseAbis=arm64-v8a
+      - name: Release APK boyut, izin ve 16 KB kontrolü
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+        run: ./scripts/release-report.sh
