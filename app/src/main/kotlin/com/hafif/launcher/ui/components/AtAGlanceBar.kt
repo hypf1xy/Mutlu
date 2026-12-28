@@ -97,8 +97,10 @@ private fun startSafely(context: Context, primary: Intent, fallback: Intent? = n
         if (fallback != null) {
             try {
                 launch(fallback)
-            } catch (_: Throwable) {
+            } catch (_: ActivityNotFoundException) {
                 // Hedef uygulama yüklü değilse sessizce geç.
+            } catch (_: SecurityException) {
+                // Bazı OEM ROM'lar özel sistem kısayollarını kısıtlayabilir.
             }
         }
     } catch (_: SecurityException) {

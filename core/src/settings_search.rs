@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
@@ -9,14 +9,71 @@ use crate::search::fold_turkish;
 const MAX_QUERY_CHARS: usize = 128;
 const MAX_RELATED: usize = 3;
 
+const TAG_GRID: u32 = 1 << 0;
+const TAG_LAYOUT: u32 = 1 << 1;
+const TAG_DOCK: u32 = 1 << 2;
+const TAG_PAGES: u32 = 1 << 3;
+const TAG_FOLDERS: u32 = 1 << 4;
+const TAG_MOTION: u32 = 1 << 5;
+const TAG_GLASS: u32 = 1 << 6;
+const TAG_APPEARANCE: u32 = 1 << 7;
+const TAG_WALLPAPER: u32 = 1 << 8;
+const TAG_DARKNESS: u32 = 1 << 9;
+const TAG_LABELS: u32 = 1 << 10;
+const TAG_TEXT: u32 = 1 << 11;
+const TAG_GLANCE: u32 = 1 << 12;
+const TAG_TORCH: u32 = 1 << 13;
+const TAG_DRAWER: u32 = 1 << 14;
+const TAG_NOTIFICATIONS: u32 = 1 << 15;
+const TAG_PRIVACY: u32 = 1 << 16;
+const TAG_THEME: u32 = 1 << 17;
+const TAG_COLOR: u32 = 1 << 18;
+const TAG_ICONS: u32 = 1 << 19;
+const TAG_SEARCH: u32 = 1 << 20;
+const TAG_GESTURES: u32 = 1 << 21;
+const TAG_LOCK: u32 = 1 << 22;
+const TAG_BACKUP: u32 = 1 << 23;
+const TAG_DEFAULT_HOME: u32 = 1 << 24;
+const TAG_ABOUT: u32 = 1 << 25;
+const TAG_COUNT: usize = 26;
+
+const TAG_LABEL_TEXTS: &[&str] = &[
+    "ızgara & düzen",
+    "yerleşim",
+    "dock çubuğu",
+    "sayfalar",
+    "klasörler",
+    "animasyon",
+    "cam & şeffaflık",
+    "görünüm",
+    "duvar kâğıdı",
+    "karanlık & kontrast",
+    "etiketler",
+    "yazı & boyut",
+    "özet satırı",
+    "el feneri",
+    "çekmece",
+    "bildirimler",
+    "gizlilik",
+    "tema & renk",
+    "renk & palet",
+    "simgeler",
+    "arama",
+    "hareketler",
+    "ekran kilidi",
+    "yedekleme",
+    "varsayılan başlatıcı",
+    "hakkında",
+];
+
 struct SettingRecord {
     id: &'static str,
     route: SettingsRouteId,
     title: &'static str,
     description: &'static str,
     section: &'static str,
-    keywords: &'static [&'static str],
-    tags: &'static [&'static str],
+    keywords: &'static str,
+    tags: u32,
 }
 
 const SETTINGS_CATALOG: &[SettingRecord] = &[
@@ -27,23 +84,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Sütun sayısı",
         description: "Ana ekran ızgarasındaki yatay sütun sayısı (3–6).",
         section: "Ana Ekran",
-        keywords: &[
-            "sıra",
-            "düzen",
-            "grid",
-            "ızgara",
-            "sütun",
-            "kolon",
-            "genişlik",
-            "dar",
-            "geniş",
-            "simge sayısı",
-            "boşluk",
-            "column",
-            "columns",
-            "layout",
-        ],
-        tags: &["grid", "layout"],
+        keywords: "sıra|düzen|grid|ızgara|sütun|kolon|genişlik|dar|geniş|simge sayısı|boşluk|column|columns|layout",
+        tags: TAG_GRID | TAG_LAYOUT,
     },
     SettingRecord {
         id: "home.rows",
@@ -51,20 +93,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Satır sayısı",
         description: "Ana ekran ızgarasındaki dikey satır sayısı (4–7).",
         section: "Ana Ekran",
-        keywords: &[
-            "sıra",
-            "düzen",
-            "grid",
-            "ızgara",
-            "satır",
-            "yükseklik",
-            "dikey",
-            "boşluk",
-            "row",
-            "rows",
-            "layout",
-        ],
-        tags: &["grid", "layout"],
+        keywords: "sıra|düzen|grid|ızgara|satır|yükseklik|dikey|boşluk|row|rows|layout",
+        tags: TAG_GRID | TAG_LAYOUT,
     },
     SettingRecord {
         id: "home.dock_slots",
@@ -72,21 +102,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Dock yuvası",
         description: "Alt dock çubuğundaki simge yuvası sayısı (3–5).",
         section: "Ana Ekran",
-        keywords: &[
-            "dock",
-            "alt çubuk",
-            "alt sıra",
-            "yuva",
-            "slot",
-            "sıra",
-            "düzen",
-            "grid",
-            "ızgara",
-            "sütun",
-            "sabitle",
-            "favori",
-        ],
-        tags: &["dock", "grid", "layout"],
+        keywords: "dock|alt çubuk|alt sıra|yuva|slot|sıra|düzen|grid|ızgara|sütun|sabitle|favori",
+        tags: TAG_DOCK | TAG_GRID | TAG_LAYOUT,
     },
     SettingRecord {
         id: "home.dock_rows",
@@ -94,20 +111,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Dock satır sayısı",
         description: "Alt dock çubuğunu 1 veya 2 satır olarak ayarlayın.",
         section: "Ana Ekran",
-        keywords: &[
-            "dock",
-            "alt çubuk",
-            "çift satır",
-            "iki satır",
-            "2 satır",
-            "satır",
-            "sıra",
-            "düzen",
-            "grid",
-            "ızgara",
-            "rows",
-        ],
-        tags: &["dock", "grid", "layout"],
+        keywords: "dock|alt çubuk|çift satır|iki satır|2 satır|satır|sıra|düzen|grid|ızgara|rows",
+        tags: TAG_DOCK | TAG_GRID | TAG_LAYOUT,
     },
     SettingRecord {
         id: "home.pages",
@@ -115,22 +120,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Ana ekran sayfaları",
         description: "Boş sayfa ekleyin, silin veya varsayılan açılış sayfasını seçin.",
         section: "Ana Ekran",
-        keywords: &[
-            "sayfa",
-            "sayfalar",
-            "boş sayfa",
-            "ekle",
-            "sil",
-            "varsayılan sayfa",
-            "çoklu sayfa",
-            "düzen",
-            "sıra",
-            "page",
-            "pages",
-            "default page",
-            "home page",
-        ],
-        tags: &["pages", "layout"],
+        keywords: "sayfa|sayfalar|boş sayfa|ekle|sil|varsayılan sayfa|çoklu sayfa|düzen|sıra|page|pages|default page|home page",
+        tags: TAG_PAGES | TAG_LAYOUT,
     },
     SettingRecord {
         id: "home.folders",
@@ -138,22 +129,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Klasörler ve Kapak modu",
         description: "Simgeyi diğerinin üstüne bırakarak klasör oluşturun; uzun basıp yeniden adlandırın veya Kapak modunu açın.",
         section: "Ana Ekran",
-        keywords: &[
-            "klasör",
-            "grup",
-            "kapak",
-            "cover",
-            "klasör kapağı",
-            "klasör görünümü",
-            "klasör ayarları",
-            "birleştir",
-            "çöz",
-            "yeniden adlandır",
-            "folder",
-            "folders",
-            "group",
-        ],
-        tags: &["folders", "layout"],
+        keywords: "klasör|grup|kapak|cover|klasör kapağı|klasör görünümü|klasör ayarları|birleştir|çöz|yeniden adlandır|folder|folders|group",
+        tags: TAG_FOLDERS | TAG_LAYOUT,
     },
     SettingRecord {
         id: "home.page_transition",
@@ -161,22 +138,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Sayfa geçiş efekti",
         description: "Sayfalar arası kaydırmada standart, derinlik veya küçülme efekti.",
         section: "Ana Ekran",
-        keywords: &[
-            "geçiş",
-            "efekt",
-            "animasyon",
-            "hareket",
-            "kaydır",
-            "derinlik",
-            "küçülme",
-            "standart",
-            "transition",
-            "animation",
-            "depth",
-            "scale",
-            "motion",
-        ],
-        tags: &["pages", "motion"],
+        keywords: "geçiş|efekt|animasyon|hareket|kaydır|derinlik|küçülme|standart|transition|animation|depth|scale|motion",
+        tags: TAG_PAGES | TAG_MOTION,
     },
     SettingRecord {
         id: "home.dock_style",
@@ -184,25 +147,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Dock arka planı",
         description: "Dock çubuğunu cam, koyu veya gizli stilinde gösterin.",
         section: "Ana Ekran",
-        keywords: &[
-            "dock",
-            "cam",
-            "buzlu",
-            "şeffaf",
-            "arka plan",
-            "arkaplan",
-            "bulanık",
-            "koyu",
-            "gizli",
-            "glass",
-            "transparent",
-            "blur",
-            "dark",
-            "hidden",
-            "background",
-            "bar",
-        ],
-        tags: &["dock", "glass", "appearance"],
+        keywords: "dock|cam|buzlu|şeffaf|arka plan|arkaplan|bulanık|koyu|gizli|glass|transparent|blur|dark|hidden|background|bar",
+        tags: TAG_DOCK | TAG_GLASS | TAG_APPEARANCE,
     },
     SettingRecord {
         id: "home.wallpaper_dim",
@@ -210,28 +156,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Duvar kâğıdı karartma",
         description: "Simge ve etiketlerin daha net okunması için duvar kâğıdını karartın (%0–%60).",
         section: "Ana Ekran",
-        keywords: &[
-            "duvar",
-            "duvar kâğıdı",
-            "duvar kagidi",
-            "wallpaper",
-            "resim",
-            "fotoğraf",
-            "karart",
-            "karartma",
-            "koyu",
-            "karanlık",
-            "gece",
-            "dim",
-            "darken",
-            "arka plan",
-            "arkaplan",
-            "şeffaf",
-            "cam",
-            "okunabilirlik",
-            "kontrast",
-        ],
-        tags: &["wallpaper", "glass", "darkness"],
+        keywords: "duvar|duvar kâğıdı|duvar kagidi|wallpaper|resim|fotoğraf|karart|karartma|koyu|karanlık|gece|dim|darken|arka plan|arkaplan|şeffaf|cam|okunabilirlik|kontrast",
+        tags: TAG_WALLPAPER | TAG_GLASS | TAG_DARKNESS,
     },
     SettingRecord {
         id: "home.labels",
@@ -239,24 +165,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Ana ekran etiketleri",
         description: "Ana ekran simgelerinin altındaki uygulama adlarını gösterin veya gizleyin.",
         section: "Ana Ekran",
-        keywords: &[
-            "yazı",
-            "etiket",
-            "isim",
-            "ad",
-            "uygulama adı",
-            "yeniden adlandır",
-            "gizle",
-            "göster",
-            "label",
-            "labels",
-            "text",
-            "name",
-            "rename",
-            "boyut",
-            "minimal",
-        ],
-        tags: &["labels", "text"],
+        keywords: "yazı|etiket|isim|ad|uygulama adı|yeniden adlandır|gizle|göster|label|labels|text|name|rename|boyut|minimal",
+        tags: TAG_LABELS | TAG_TEXT,
     },
     SettingRecord {
         id: "home.at_a_glance",
@@ -264,25 +174,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Çevrimdışı özet satırı",
         description: "Ana ekran üstünde tarih, sonraki alarm, pil ve el feneri çubuğu.",
         section: "Ana Ekran",
-        keywords: &[
-            "özet",
-            "tarih",
-            "saat",
-            "takvim",
-            "alarm",
-            "pil",
-            "şarj",
-            "fener",
-            "ışık",
-            "el feneri",
-            "at a glance",
-            "date",
-            "battery",
-            "torch",
-            "flashlight",
-            "widget",
-        ],
-        tags: &["glance", "torch"],
+        keywords: "özet|tarih|saat|takvim|alarm|pil|şarj|fener|ışık|el feneri|at a glance|date|battery|torch|flashlight|widget",
+        tags: TAG_GLANCE | TAG_TORCH,
     },
     // --- Çekmece ve Görünüm ---
     SettingRecord {
@@ -291,22 +184,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Çekmece etiketleri",
         description: "Uygulama çekmecesinde simge adlarını gösterin veya gizleyin.",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "yazı",
-            "etiket",
-            "isim",
-            "ad",
-            "çekmece",
-            "gizle",
-            "göster",
-            "yeniden adlandır",
-            "label",
-            "labels",
-            "name",
-            "text",
-            "drawer",
-        ],
-        tags: &["labels", "text", "drawer"],
+        keywords: "yazı|etiket|isim|ad|çekmece|gizle|göster|yeniden adlandır|label|labels|name|text|drawer",
+        tags: TAG_LABELS | TAG_TEXT | TAG_DRAWER,
     },
     SettingRecord {
         id: "drawer.suggested",
@@ -314,19 +193,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Sık kullanılanlar satırı",
         description: "Çekmecenin üstünde en sık açılan uygulamaları gösterin.",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "sık",
-            "öneri",
-            "önerilen",
-            "favori",
-            "çekmece",
-            "üst satır",
-            "suggested",
-            "frequent",
-            "top",
-            "drawer",
-        ],
-        tags: &["drawer", "layout"],
+        keywords: "sık|öneri|önerilen|favori|çekmece|üst satır|suggested|frequent|top|drawer",
+        tags: TAG_DRAWER | TAG_LAYOUT,
     },
     SettingRecord {
         id: "drawer.recent",
@@ -334,20 +202,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Son kurulanlar satırı",
         description: "Yeni yüklenen veya güncellenen uygulamaları üstte gösterin.",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "son",
-            "yeni",
-            "kurulan",
-            "yüklenen",
-            "güncellenen",
-            "çekmece",
-            "recent",
-            "installed",
-            "updated",
-            "new",
-            "drawer",
-        ],
-        tags: &["drawer", "layout"],
+        keywords: "son|yeni|kurulan|yüklenen|güncellenen|çekmece|recent|installed|updated|new|drawer",
+        tags: TAG_DRAWER | TAG_LAYOUT,
     },
     SettingRecord {
         id: "drawer.columns",
@@ -355,11 +211,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Çekmece sütun sayısı",
         description: "Çekmece ızgarasını otomatik veya 3–6 sütun olarak ayarlayın.",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "çekmece", "sütun", "sıra", "düzen", "boşluk", "grid", "ızgara", "otomatik", "kolon",
-            "column", "columns", "drawer",
-        ],
-        tags: &["drawer", "grid", "layout"],
+        keywords: "çekmece|sütun|sıra|düzen|boşluk|grid|ızgara|otomatik|kolon|column|columns|drawer",
+        tags: TAG_DRAWER | TAG_GRID | TAG_LAYOUT,
     },
     SettingRecord {
         id: "drawer.row_spacing",
@@ -367,23 +220,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Çekmece satır aralığı",
         description: "Uygulama satırları arasındaki dikey boşluğu ayarlayın (8–28 dp).",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "satır",
-            "aralık",
-            "boşluk",
-            "sıra",
-            "düzen",
-            "grid",
-            "ızgara",
-            "ferah",
-            "sıkışık",
-            "boyut",
-            "spacing",
-            "padding",
-            "gap",
-            "drawer",
-        ],
-        tags: &["drawer", "grid", "text"],
+        keywords: "satır|aralık|boşluk|sıra|düzen|grid|ızgara|ferah|sıkışık|boyut|spacing|padding|gap|drawer",
+        tags: TAG_DRAWER | TAG_GRID | TAG_TEXT,
     },
     SettingRecord {
         id: "drawer.label_size",
@@ -391,23 +229,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Çekmece etiket boyutu",
         description: "Uygulama çekmecesindeki yazı boyutunu büyütün veya küçültün (10–15 sp).",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "yazı",
-            "boyut",
-            "büyüt",
-            "küçült",
-            "font",
-            "punto",
-            "etiket",
-            "isim",
-            "label",
-            "size",
-            "text",
-            "scale",
-            "drawer",
-            "okunabilirlik",
-        ],
-        tags: &["labels", "text", "drawer"],
+        keywords: "yazı|boyut|büyüt|küçült|font|punto|etiket|isim|label|size|text|scale|drawer|okunabilirlik",
+        tags: TAG_LABELS | TAG_TEXT | TAG_DRAWER,
     },
     SettingRecord {
         id: "drawer.notification_dots",
@@ -415,22 +238,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Bildirim noktaları",
         description: "Bildirimi olan uygulama simgelerinde sade nokta göstergesi (içerik okunmaz).",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "bildirim",
-            "nokta",
-            "rozet",
-            "sayı",
-            "işaret",
-            "uyarı",
-            "erişim",
-            "notification",
-            "notifications",
-            "dot",
-            "dots",
-            "badge",
-            "unread",
-        ],
-        tags: &["notifications", "privacy"],
+        keywords: "bildirim|nokta|rozet|sayı|işaret|uyarı|erişim|notification|notifications|dot|dots|badge|unread",
+        tags: TAG_NOTIFICATIONS | TAG_PRIVACY,
     },
     SettingRecord {
         id: "drawer.theme_mode",
@@ -438,26 +247,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Tema modu",
         description: "Sistem, açık, koyu veya tam siyah AMOLED temasını seçin.",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "tema",
-            "renk",
-            "siyah",
-            "karanlık",
-            "koyu",
-            "açık",
-            "aydınlık",
-            "gece",
-            "amoled",
-            "oled",
-            "pil",
-            "tasarruf",
-            "theme",
-            "dark",
-            "light",
-            "black",
-            "night",
-        ],
-        tags: &["theme", "color", "darkness"],
+        keywords: "tema|renk|siyah|karanlık|koyu|açık|aydınlık|gece|amoled|oled|pil|tasarruf|theme|dark|light|black|night",
+        tags: TAG_THEME | TAG_COLOR | TAG_DARKNESS,
     },
     SettingRecord {
         id: "drawer.dynamic_color",
@@ -465,22 +256,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Dinamik renk",
         description: "Android 12+ cihazlarda duvar kâğıdınızdan otomatik tema rengi üretir.",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "dinamik",
-            "renk",
-            "palet",
-            "tema",
-            "duvar",
-            "duvar kâğıdı",
-            "resim",
-            "material you",
-            "monet",
-            "otomatik",
-            "dynamic",
-            "color",
-            "wallpaper",
-        ],
-        tags: &["theme", "color", "wallpaper"],
+        keywords: "dinamik|renk|palet|tema|duvar|duvar kâğıdı|resim|material you|monet|otomatik|dynamic|color|wallpaper",
+        tags: TAG_THEME | TAG_COLOR | TAG_WALLPAPER,
     },
     SettingRecord {
         id: "drawer.accent_palette",
@@ -488,11 +265,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Vurgu rengi paleti",
         description: "Dinamik renk kapalıyken kullanılacak manuel renk paleti.",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "renk", "vurgu", "palet", "tema", "mavi", "yeşil", "zümrüt", "deniz", "kehribar",
-            "gül", "menekşe", "grafit", "accent", "palette", "color", "theme",
-        ],
-        tags: &["theme", "color"],
+        keywords: "renk|vurgu|palet|tema|mavi|yeşil|zümrüt|deniz|kehribar|gül|menekşe|grafit|accent|palette|color|theme",
+        tags: TAG_THEME | TAG_COLOR,
     },
     SettingRecord {
         id: "drawer.blur",
@@ -500,24 +274,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Arka plan bulanıklığı (Blur)",
         description: "Çekmece ve arama açılırken arka planı bulanıklaştırır (Android 12+).",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "cam",
-            "buzlu",
-            "şeffaf",
-            "bulanık",
-            "bulanıklık",
-            "blur",
-            "arka plan",
-            "arkaplan",
-            "efekt",
-            "frosted",
-            "glass",
-            "transparent",
-            "background",
-            "performans",
-            "hız",
-        ],
-        tags: &["glass", "theme", "motion"],
+        keywords: "cam|buzlu|şeffaf|bulanık|bulanıklık|blur|arka plan|arkaplan|efekt|frosted|glass|transparent|background|performans|hız",
+        tags: TAG_GLASS | TAG_THEME | TAG_MOTION,
     },
     // --- Simgeler ve İkon Paketi ---
     SettingRecord {
@@ -526,11 +284,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Simge şekli",
         description: "Yuvarlak, squircle, altıgen, yonca, çiçek, kalkan ve diğer şekiller.",
         section: "Simgeler ve İkon Paketi",
-        keywords: &[
-            "simge", "ikon", "şekil", "yuvarlak", "kare", "squircle", "damla", "altıgen", "yonca",
-            "çiçek", "kalkan", "hap", "shape", "icon", "circle", "rounded", "hexagon",
-        ],
-        tags: &["icons", "appearance"],
+        keywords: "simge|ikon|şekil|yuvarlak|kare|squircle|damla|altıgen|yonca|çiçek|kalkan|hap|shape|icon|circle|rounded|hexagon",
+        tags: TAG_ICONS | TAG_APPEARANCE,
     },
     SettingRecord {
         id: "icons.size",
@@ -538,21 +293,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Simge boyutu",
         description: "Simgelerin boyut ölçeğini ayarlayın (%75–%125).",
         section: "Simgeler ve İkon Paketi",
-        keywords: &[
-            "simge",
-            "ikon",
-            "boyut",
-            "büyüt",
-            "küçült",
-            "ölçek",
-            "yazı",
-            "size",
-            "scale",
-            "bigger",
-            "smaller",
-            "icon",
-        ],
-        tags: &["icons", "text", "grid"],
+        keywords: "simge|ikon|boyut|büyüt|küçült|ölçek|yazı|size|scale|bigger|smaller|icon",
+        tags: TAG_ICONS | TAG_TEXT | TAG_GRID,
     },
     SettingRecord {
         id: "icons.themed",
@@ -560,22 +302,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Temalı / tek renk simgeler",
         description: "Desteklenen simgeleri tema rengine uyumlu tek renk stilde gösterir.",
         section: "Simgeler ve İkon Paketi",
-        keywords: &[
-            "temalı",
-            "tek renk",
-            "monokrom",
-            "mono",
-            "renk",
-            "tema",
-            "simge",
-            "ikon",
-            "themed",
-            "monochrome",
-            "color",
-            "icon",
-            "material",
-        ],
-        tags: &["icons", "color", "theme"],
+        keywords: "temalı|tek renk|monokrom|mono|renk|tema|simge|ikon|themed|monochrome|color|icon|material",
+        tags: TAG_ICONS | TAG_COLOR | TAG_THEME,
     },
     SettingRecord {
         id: "icons.themed_over_pack",
@@ -583,19 +311,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "İkon paketinden bağımsız temalı ikon",
         description: "İkon paketi seçili olsa bile temalı/tek renk görünümü önceliklendirir.",
         section: "Simgeler ve İkon Paketi",
-        keywords: &[
-            "temalı",
-            "bağımsız",
-            "paket",
-            "ikon paketi",
-            "simge",
-            "ikon",
-            "override",
-            "themed",
-            "pack",
-            "icon",
-        ],
-        tags: &["icons", "color", "theme"],
+        keywords: "temalı|bağımsız|paket|ikon paketi|simge|ikon|override|themed|pack|icon",
+        tags: TAG_ICONS | TAG_COLOR | TAG_THEME,
     },
     SettingRecord {
         id: "icons.themed_color",
@@ -603,11 +320,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Temalı ikon rengi",
         description: "Temalı simgelerin arka plan ve glif rengini seçin (Otomatik / Mono / özel).",
         section: "Simgeler ve İkon Paketi",
-        keywords: &[
-            "temalı", "renk", "palet", "mono", "mavi", "yeşil", "kehribar", "gül", "menekşe",
-            "simge", "ikon", "themed", "color", "palette", "tint",
-        ],
-        tags: &["icons", "color", "theme"],
+        keywords: "temalı|renk|palet|mono|mavi|yeşil|kehribar|gül|menekşe|simge|ikon|themed|color|palette|tint",
+        tags: TAG_ICONS | TAG_COLOR | TAG_THEME,
     },
     SettingRecord {
         id: "icons.pack",
@@ -615,20 +329,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "İkon paketi",
         description: "Cihazınızda yüklü ikon paketini seçin veya sistem varsayılanına dönün.",
         section: "Simgeler ve İkon Paketi",
-        keywords: &[
-            "ikon",
-            "simge",
-            "paket",
-            "ikon paketi",
-            "tema",
-            "değiştir",
-            "yükle",
-            "pack",
-            "icon pack",
-            "theme",
-            "appfilter",
-        ],
-        tags: &["icons", "appearance"],
+        keywords: "ikon|simge|paket|ikon paketi|tema|değiştir|yükle|pack|icon pack|theme|appfilter",
+        tags: TAG_ICONS | TAG_APPEARANCE,
     },
     // --- Arama ---
     SettingRecord {
@@ -637,21 +339,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Ana ekranda alt arama çubuğu",
         description: "Ana ekranın altındaki arama çubuğunu gösterin veya gizleyin.",
         section: "Arama",
-        keywords: &[
-            "arama",
-            "ara",
-            "arama çubuğu",
-            "alt arama",
-            "gizle",
-            "göster",
-            "minimal",
-            "search",
-            "search bar",
-            "hide",
-            "bottom",
-            "dock",
-        ],
-        tags: &["search", "dock", "layout"],
+        keywords: "arama|ara|arama çubuğu|alt arama|gizle|göster|minimal|search|search bar|hide|bottom|dock",
+        tags: TAG_SEARCH | TAG_DOCK | TAG_LAYOUT,
     },
     SettingRecord {
         id: "search.position",
@@ -659,11 +348,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Arama çubuğunu altta göster",
         description: "Arama ekranında giriş alanını tek el kullanımı için aşağı taşır.",
         section: "Arama",
-        keywords: &[
-            "arama", "konum", "alt", "üst", "tek el", "klavye", "çubuk", "search", "bottom", "top",
-            "position",
-        ],
-        tags: &["search", "layout"],
+        keywords: "arama|konum|alt|üst|tek el|klavye|çubuk|search|bottom|top|position",
+        tags: TAG_SEARCH | TAG_LAYOUT,
     },
     // --- Hareketler ---
     SettingRecord {
@@ -672,28 +358,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Çift dokunuş hareketi",
         description: "Boş ana ekrana çift dokununca çalışacak eylem (Ekran Kilidi, Fener, Arama…).",
         section: "Hareketler",
-        keywords: &[
-            "çift",
-            "çift tık",
-            "çift dokunuş",
-            "kilit",
-            "ekran kilidi",
-            "ekran kapat",
-            "uyut",
-            "fener",
-            "ışık",
-            "arama",
-            "çekmece",
-            "bildirim",
-            "jest",
-            "hareket",
-            "double tap",
-            "lock",
-            "sleep",
-            "screen off",
-            "gesture",
-        ],
-        tags: &["gestures", "lock", "torch"],
+        keywords: "çift|çift tık|çift dokunuş|kilit|ekran kilidi|ekran kapat|uyut|fener|ışık|arama|çekmece|bildirim|jest|hareket|double tap|lock|sleep|screen off|gesture",
+        tags: TAG_GESTURES | TAG_LOCK | TAG_TORCH,
     },
     SettingRecord {
         id: "gestures.swipe_down",
@@ -701,24 +367,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Aşağı kaydırma hareketi",
         description: "Ana ekranda aşağı kaydırınca bildirim paneli, arama, fener veya çekmece açılır.",
         section: "Hareketler",
-        keywords: &[
-            "aşağı",
-            "kaydır",
-            "aşağı kaydır",
-            "bildirim",
-            "bildirim paneli",
-            "arama",
-            "çekmece",
-            "fener",
-            "ışık",
-            "kilit",
-            "jest",
-            "hareket",
-            "swipe down",
-            "notifications",
-            "gesture",
-        ],
-        tags: &["gestures", "notifications", "search"],
+        keywords: "aşağı|kaydır|aşağı kaydır|bildirim|bildirim paneli|arama|çekmece|fener|ışık|kilit|jest|hareket|swipe down|notifications|gesture",
+        tags: TAG_GESTURES | TAG_NOTIFICATIONS | TAG_SEARCH,
     },
     SettingRecord {
         id: "gestures.swipe_up",
@@ -726,23 +376,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Yukarı kaydırma hareketi",
         description: "Ana ekranda yukarı kaydırınca çalışacak eylem (varsayılan: Çekmece).",
         section: "Hareketler",
-        keywords: &[
-            "yukarı",
-            "kaydır",
-            "yukarı kaydır",
-            "çekmece",
-            "arama",
-            "fener",
-            "ışık",
-            "kilit",
-            "bildirim",
-            "jest",
-            "hareket",
-            "swipe up",
-            "drawer",
-            "gesture",
-        ],
-        tags: &["gestures", "drawer"],
+        keywords: "yukarı|kaydır|yukarı kaydır|çekmece|arama|fener|ışık|kilit|bildirim|jest|hareket|swipe up|drawer|gesture",
+        tags: TAG_GESTURES | TAG_DRAWER,
     },
     SettingRecord {
         id: "gestures.accessibility",
@@ -750,23 +385,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Erişilebilirlik servisi (Ekran Kilidi)",
         description: "Çift dokunuşla ekran kilitleme için isteğe bağlı sistem servisi; içerik okumaz.",
         section: "Hareketler",
-        keywords: &[
-            "erişilebilirlik",
-            "servis",
-            "kilit",
-            "ekran kilidi",
-            "ekran kapat",
-            "uyut",
-            "çift tık",
-            "izin",
-            "gizlilik",
-            "accessibility",
-            "lock",
-            "sleep",
-            "screen off",
-            "service",
-        ],
-        tags: &["gestures", "lock", "privacy"],
+        keywords: "erişilebilirlik|servis|kilit|ekran kilidi|ekran kapat|uyut|çift tık|izin|gizlilik|accessibility|lock|sleep|screen off|service",
+        tags: TAG_GESTURES | TAG_LOCK | TAG_PRIVACY,
     },
     // --- Duvar Kâğıdı ---
     SettingRecord {
@@ -775,30 +395,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Fotoğraf seç ve uygula",
         description: "Depolama izni olmadan fotoğraf seçip kırparak ana veya kilit ekranına uygulayın.",
         section: "Duvar Kâğıdı",
-        keywords: &[
-            "duvar",
-            "duvar kâğıdı",
-            "duvar kagidi",
-            "resim",
-            "fotoğraf",
-            "foto",
-            "galeri",
-            "arka plan",
-            "arkaplan",
-            "değiştir",
-            "kırp",
-            "parallax",
-            "kaydırılabilir",
-            "kilit ekranı",
-            "ana ekran",
-            "wallpaper",
-            "photo",
-            "image",
-            "picture",
-            "crop",
-            "background",
-        ],
-        tags: &["wallpaper", "appearance"],
+        keywords: "duvar|duvar kâğıdı|duvar kagidi|resim|fotoğraf|foto|galeri|arka plan|arkaplan|değiştir|kırp|parallax|kaydırılabilir|kilit ekranı|ana ekran|wallpaper|photo|image|picture|crop|background",
+        tags: TAG_WALLPAPER | TAG_APPEARANCE,
     },
     SettingRecord {
         id: "wallpaper.generator",
@@ -806,30 +404,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "AMOLED ve gradyan duvar kâğıdı üret",
         description: "Çevrimdışı düz AMOLED siyah, düz renk veya pürüzsüz gradyan duvar kâğıdı.",
         section: "Duvar Kâğıdı",
-        keywords: &[
-            "amoled",
-            "siyah",
-            "düz",
-            "renk",
-            "gradyan",
-            "geçiş",
-            "oluştur",
-            "üret",
-            "duvar",
-            "duvar kâğıdı",
-            "arka plan",
-            "arkaplan",
-            "pil",
-            "gece",
-            "karanlık",
-            "palet",
-            "gradient",
-            "solid",
-            "black",
-            "wallpaper",
-            "minimal",
-        ],
-        tags: &["wallpaper", "color", "darkness", "theme"],
+        keywords: "amoled|siyah|düz|renk|gradyan|geçiş|oluştur|üret|duvar|duvar kâğıdı|arka plan|arkaplan|pil|gece|karanlık|palet|gradient|solid|black|wallpaper|minimal",
+        tags: TAG_WALLPAPER | TAG_COLOR | TAG_DARKNESS | TAG_THEME,
     },
     SettingRecord {
         id: "wallpaper.system",
@@ -837,19 +413,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Sistem ve canlı duvar kâğıdı",
         description: "Android sistem duvar kâğıdı veya canlı duvar kâğıdı seçicisini açın.",
         section: "Duvar Kâğıdı",
-        keywords: &[
-            "canlı",
-            "hareketli",
-            "sistem",
-            "duvar",
-            "duvar kâğıdı",
-            "resim",
-            "wallpaper",
-            "live wallpaper",
-            "animated",
-            "system",
-        ],
-        tags: &["wallpaper"],
+        keywords: "canlı|hareketli|sistem|duvar|duvar kâğıdı|resim|wallpaper|live wallpaper|animated|system",
+        tags: TAG_WALLPAPER,
     },
     SettingRecord {
         id: "wallpaper.dim",
@@ -857,22 +422,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Duvar kâğıdı karartma",
         description: "Okunabilirliği artırmak için duvar kâğıdı üstüne koyu katman (%0–%60).",
         section: "Duvar Kâğıdı",
-        keywords: &[
-            "karart",
-            "karartma",
-            "duvar",
-            "duvar kâğıdı",
-            "dim",
-            "darken",
-            "koyu",
-            "karanlık",
-            "şeffaf",
-            "arka plan",
-            "resim",
-            "okunabilirlik",
-            "kontrast",
-        ],
-        tags: &["wallpaper", "darkness", "glass"],
+        keywords: "karart|karartma|duvar|duvar kâğıdı|dim|darken|koyu|karanlık|şeffaf|arka plan|resim|okunabilirlik|kontrast",
+        tags: TAG_WALLPAPER | TAG_DARKNESS | TAG_GLASS,
     },
     // --- Yedekle ve Geri Yükle ---
     SettingRecord {
@@ -881,20 +432,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Yedeği dışa aktar (.lcfg)",
         description: "Düzeninizi ve ayarlarınızı yerel CRC-32 korumalı .lcfg dosyasına kaydedin.",
         section: "Yedekle ve Geri Yükle",
-        keywords: &[
-            "yedek",
-            "yedekle",
-            "dışa aktar",
-            "kaydet",
-            "taşı",
-            "export",
-            "backup",
-            "save",
-            "lcfg",
-            "dosya",
-            "transfer",
-        ],
-        tags: &["backup"],
+        keywords: "yedek|yedekle|dışa aktar|kaydet|taşı|export|backup|save|lcfg|dosya|transfer",
+        tags: TAG_BACKUP,
     },
     SettingRecord {
         id: "backup.import",
@@ -902,20 +441,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Yedekten geri yükle (.lcfg)",
         description: "Önceki bir .lcfg yedek dosyasından tüm düzeninizi ve ayarlarınızı yükleyin.",
         section: "Yedekle ve Geri Yükle",
-        keywords: &[
-            "yedek",
-            "geri yükle",
-            "içe aktar",
-            "yükle",
-            "taşı",
-            "sıfırla",
-            "import",
-            "restore",
-            "load",
-            "lcfg",
-            "backup",
-        ],
-        tags: &["backup"],
+        keywords: "yedek|geri yükle|içe aktar|yükle|taşı|sıfırla|import|restore|load|lcfg|backup",
+        tags: TAG_BACKUP,
     },
     // --- Hakkında ---
     SettingRecord {
@@ -924,18 +451,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Varsayılan ana ekran ayarı",
         description: "Mutlu’ı cihazınızın varsayılan başlatıcısı yapın veya değiştirin.",
         section: "Hakkında",
-        keywords: &[
-            "varsayılan",
-            "başlatıcı",
-            "ana ekran",
-            "değiştir",
-            "sıfırla",
-            "home",
-            "launcher",
-            "default",
-            "role",
-        ],
-        tags: &["default_home", "about"],
+        keywords: "varsayılan|başlatıcı|ana ekran|değiştir|sıfırla|home|launcher|default|role",
+        tags: TAG_DEFAULT_HOME | TAG_ABOUT,
     },
     SettingRecord {
         id: "about.info",
@@ -943,22 +460,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Sürüm ve gizlilik bilgisi",
         description: "Tamamen çevrimdışı, sıfır reklam, sıfır analitik, sıfır INTERNET izni.",
         section: "Hakkında",
-        keywords: &[
-            "hakkında",
-            "sürüm",
-            "versiyon",
-            "gizlilik",
-            "reklam",
-            "internet",
-            "çevrimdışı",
-            "izin",
-            "about",
-            "version",
-            "privacy",
-            "offline",
-            "rust",
-        ],
-        tags: &["privacy", "about"],
+        keywords: "hakkında|sürüm|versiyon|gizlilik|reklam|internet|çevrimdışı|izin|about|version|privacy|offline|rust",
+        tags: TAG_PRIVACY | TAG_ABOUT,
     },
     SettingRecord {
         id: "home.folder_defaults",
@@ -966,26 +469,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Varsayılan klasör görünümü",
         description: "Klasör önizlemesi (2×2, 3×3, Kapak), şekli, sütun sayısı ve cam şeffaflığını ayarlayın.",
         section: "Ana Ekran",
-        keywords: &[
-            "klasör",
-            "klasör stüdyosu",
-            "2x2",
-            "3x3",
-            "kapak",
-            "önizleme",
-            "şekil",
-            "şeffaf",
-            "opaklık",
-            "cam",
-            "sütun",
-            "sıralama",
-            "folder preview",
-            "folder shape",
-            "folder columns",
-            "opacity",
-            "transparent",
-        ],
-        tags: &["folders", "appearance", "glass"],
+        keywords: "klasör|klasör stüdyosu|2x2|3x3|kapak|önizleme|şekil|şeffaf|opaklık|cam|sütun|sıralama|folder preview|folder shape|folder columns|opacity|transparent",
+        tags: TAG_FOLDERS | TAG_APPEARANCE | TAG_GLASS,
     },
     SettingRecord {
         id: "home.layout_lock",
@@ -993,17 +478,8 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Düzen kilidi",
         description: "Kazara taşıma, silme ve yeniden boyutlandırmayı tek anahtarla engelleyin.",
         section: "Ana Ekran",
-        keywords: &[
-            "kilit",
-            "düzen kilidi",
-            "sabitle",
-            "taşıma",
-            "engelle",
-            "lock",
-            "layout lock",
-            "freeze",
-        ],
-        tags: &["layout", "lock"],
+        keywords: "kilit|düzen kilidi|sabitle|taşıma|engelle|lock|layout lock|freeze",
+        tags: TAG_LAYOUT | TAG_LOCK,
     },
     SettingRecord {
         id: "drawer.bottom_aligned",
@@ -1011,43 +487,16 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         title: "Tek-el alt hizalı çekmece",
         description: "Arama çubuğu, etiketler ve uygulama listesini tek elle erişim için alta hizalar.",
         section: "Çekmece ve Görünüm",
-        keywords: &[
-            "tek el", "alt", "hizalı", "çekmece", "one hand", "bottom", "drawer",
-        ],
-        tags: &["drawer", "layout"],
+        keywords: "tek el|alt|hizalı|çekmece|one hand|bottom|drawer",
+        tags: TAG_DRAWER | TAG_LAYOUT,
     },
 ];
 
-fn tag_label(tag: &str) -> &'static str {
-    match tag {
-        "grid" => "ızgara & düzen",
-        "layout" => "yerleşim",
-        "dock" => "dock çubuğu",
-        "pages" => "sayfalar",
-        "folders" => "klasörler",
-        "motion" => "animasyon",
-        "glass" => "cam & şeffaflık",
-        "appearance" => "görünüm",
-        "wallpaper" => "duvar kâğıdı",
-        "darkness" => "karanlık & kontrast",
-        "labels" => "etiketler",
-        "text" => "yazı & boyut",
-        "glance" => "özet satırı",
-        "torch" => "el feneri",
-        "drawer" => "çekmece",
-        "notifications" => "bildirimler",
-        "privacy" => "gizlilik",
-        "theme" => "tema & renk",
-        "color" => "renk & palet",
-        "icons" => "simgeler",
-        "search" => "arama",
-        "gestures" => "hareketler",
-        "lock" => "ekran kilidi",
-        "backup" => "yedekleme",
-        "default_home" => "varsayılan başlatıcı",
-        "about" => "hakkında",
-        _ => "ilgili ayar",
-    }
+fn tag_label(tag_idx: usize) -> &'static str {
+    TAG_LABEL_TEXTS
+        .get(tag_idx)
+        .copied()
+        .unwrap_or("ilgili ayar")
 }
 
 fn compact_chars(input: &str) -> Vec<char> {
@@ -1158,7 +607,7 @@ fn score_record(
 
     // Eşanlamlı / anahtar kelime: tam > önek > alt dizgi.
     let mut best_kw: Option<(u32, &'static str)> = None;
-    for &kw in record.keywords {
+    for kw in record.keywords.split('|') {
         let fkw = fold_turkish(kw);
         let cand = if fkw == folded_query {
             Some(7_200u32)
@@ -1192,7 +641,7 @@ fn score_record(
                 || folded_desc.contains(tok)
                 || folded_section.contains(tok);
             let mut kw_hit: Option<&'static str> = None;
-            for &kw in record.keywords {
+            for kw in record.keywords.split('|') {
                 let fkw = fold_turkish(kw);
                 if fkw.contains(tok) {
                     matched = true;
@@ -1265,7 +714,7 @@ fn score_record(
                 best_typo = Some((d, "benzer başlık".to_owned()));
             }
         }
-        for &kw in record.keywords {
+        for kw in record.keywords.split('|') {
             let fkw = fold_turkish(kw);
             let compact_kw = compact_chars(&fkw);
             if compact_kw.len() >= 4
@@ -1324,7 +773,7 @@ fn score_record(
         }
 
         let mut best_kw_fuzzy: Option<(u32, &'static str)> = None;
-        for &kw in record.keywords {
+        for kw in record.keywords.split('|') {
             let fkw = fold_turkish(kw);
             utf32_buf.clear();
             if let Some(s) = pattern.score(Utf32Str::new(&fkw, utf32_buf), matcher)
@@ -1350,47 +799,49 @@ fn score_record(
 fn build_related(hits: &[SettingsSearchHit], compact_q: &[char]) -> Vec<SettingsSearchHit> {
     if !hits.is_empty() {
         let hit_ids: HashSet<&str> = hits.iter().map(|h| h.id.as_str()).collect();
-        let mut tag_weights: HashMap<&'static str, u32> = HashMap::new();
+        let mut tag_weights = [0u32; TAG_COUNT];
         for (idx, hit) in hits.iter().take(3).enumerate() {
             if let Some(rec) = SETTINGS_CATALOG.iter().find(|r| r.id == hit.id) {
                 let w = u32::try_from(3usize.saturating_sub(idx)).unwrap_or(1);
-                for &tag in rec.tags {
-                    *tag_weights.entry(tag).or_insert(0) += w;
+                for (bit, slot) in tag_weights.iter_mut().enumerate() {
+                    if (rec.tags & (1u32 << bit)) != 0 {
+                        *slot += w;
+                    }
                 }
             }
         }
 
-        let mut candidates: Vec<(u32, &'static str, &SettingRecord)> = Vec::new();
+        let mut candidates: Vec<(u32, usize, &SettingRecord)> = Vec::new();
         for rec in SETTINGS_CATALOG {
             if hit_ids.contains(rec.id) {
                 continue;
             }
             let mut total = 0u32;
-            let mut best_tag: Option<(u32, &'static str)> = None;
-            for &tag in rec.tags {
-                if let Some(&w) = tag_weights.get(tag) {
+            let mut best_tag: Option<(u32, usize)> = None;
+            for (bit, &w) in tag_weights.iter().enumerate() {
+                if w > 0 && (rec.tags & (1u32 << bit)) != 0 {
                     total = total.saturating_add(w);
                     if best_tag.is_none_or(|(bw, _)| w > bw) {
-                        best_tag = Some((w, tag));
+                        best_tag = Some((w, bit));
                     }
                 }
             }
             if total > 0
-                && let Some((_, tag)) = best_tag
+                && let Some((_, tag_idx)) = best_tag
             {
-                candidates.push((total, tag, rec));
+                candidates.push((total, tag_idx, rec));
             }
         }
         candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.title.cmp(b.2.title)));
         return candidates
             .into_iter()
             .take(MAX_RELATED)
-            .map(|(score, tag, rec)| {
+            .map(|(score, tag_idx, rec)| {
                 build_hit(
                     rec,
                     score,
                     SettingsMatchKind::Related,
-                    Some(tag_label(tag).to_owned()),
+                    Some(tag_label(tag_idx).to_owned()),
                 )
             })
             .collect();
@@ -1405,7 +856,7 @@ fn build_related(hits: &[SettingsSearchHit], compact_q: &[char]) -> Vec<Settings
             if let Some(d) = damerau_levenshtein_bounded(compact_q, &ft, 3) {
                 best_d = Some(d);
             }
-            for &kw in rec.keywords {
+            for kw in rec.keywords.split('|') {
                 let fk = compact_chars(&fold_turkish(kw));
                 if let Some(d) = damerau_levenshtein_bounded(compact_q, &fk, 3)
                     && best_d.is_none_or(|pd| d < pd)

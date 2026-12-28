@@ -190,7 +190,6 @@ android {
             excludes += setOf(
                 "DebugProbesKt.bin",
                 "/META-INF/{AL2.0,LGPL2.1}",
-                "/META-INF/androidx/**/LICENSE.txt",
             )
         }
     }

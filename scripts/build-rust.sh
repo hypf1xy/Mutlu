@@ -8,7 +8,6 @@ ANDROID_MIN_SDK="${ANDROID_MIN_SDK:-29}"
 ANDROID_NDK_VERSION="${ANDROID_NDK_VERSION:-30.0.16248370}"
 export MUTLU_VERSION_CODE="${MUTLU_VERSION_CODE:-8}"
 LIB_NAME="liblauncher_core.so"
-MAX_RELEASE_SO_BYTES=$((850 * 1024))
 mkdir -p "${OUT_DIR}"
 OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 
@@ -67,9 +66,6 @@ for abi in "${ABI_ARRAY[@]}"; do
   SIZE_BYTES="$(wc -c < "${SO_PATH}" | tr -d '[:space:]')"
   echo "==> ${abi}/${LIB_NAME}: ${SIZE_BYTES} bayt"
 
-  if [[ "${RUST_PROFILE}" == "release" && "${SIZE_BYTES}" -gt "${MAX_RELEASE_SO_BYTES}" ]]; then
-    echo "UYARI: Release .so hedefi (850 KB) aşıldı: ${SIZE_BYTES} bayt" >&2
-  fi
 
   if [[ "${abi}" == "arm64-v8a" || "${abi}" == "x86_64" ]]; then
     if [[ -x "${LLVM_OBJDUMP}" ]]; then

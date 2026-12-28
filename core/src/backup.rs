@@ -70,6 +70,7 @@ pub fn export_backup(state: &LauncherState) -> Result<Vec<u8>, CoreError> {
 
 /// Tam .lcfg v2 paketi: duzen + UiPreferences + format surumu + min launcher surumu + CRC-32.
 /// Not: CRC-32 yalniz bozulma tespiti icindir; kriptografik imza degildir.
+#[optimize(size)]
 pub fn export_backup_full(
     state: &LauncherState,
     ui_prefs_blob: &str,
@@ -105,6 +106,7 @@ pub fn export_backup_full(
     Ok(out)
 }
 
+#[optimize(size)]
 pub fn import_backup_full(bytes: &[u8]) -> Result<(LauncherState, Option<String>), CoreError> {
     if bytes.len() < HEADER_V1_LEN || bytes.len() > HEADER_V2_LEN + MAX_BACKUP_BYTES {
         return Err(CoreError::BackupInvalid("yedek boyutu gecersiz".to_owned()));
@@ -189,6 +191,7 @@ pub fn import_backup_full(bytes: &[u8]) -> Result<(LauncherState, Option<String>
     }
 }
 
+#[optimize(size)]
 pub fn import_backup(bytes: &[u8]) -> Result<LauncherState, CoreError> {
     if bytes.len() < HEADER_V1_LEN || bytes.len() > HEADER_V1_LEN + MAX_BACKUP_BYTES {
         return Err(CoreError::BackupInvalid("yedek boyutu gecersiz".to_owned()));

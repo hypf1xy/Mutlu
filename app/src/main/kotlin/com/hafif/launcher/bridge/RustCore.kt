@@ -210,6 +210,7 @@ internal class CoreTxCoordinator(
             val rev = revisionCounter.incrementAndGet()
             Result.success(CoreBackupImportResult(restoredPrefs, CoreSnapshot(restoredState, rev)))
         } catch (err: Throwable) {
+            if (err is VirtualMachineError || err is LinkageError) throw err
             if (rollbackBytes != null) {
                 try {
                     val _rb = dispatchFn(CoreCommand.ImportBackupFull(rollbackBytes)).getOrThrow()

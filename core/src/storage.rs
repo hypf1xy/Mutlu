@@ -117,6 +117,7 @@ fn read_valid_file(path: &Path) -> Result<LauncherState, CoreError> {
 }
 
 /// Atomik kayit: tmp yaz -> sync_all -> saglam mevcut dosyayi atomik .bak yap -> rename -> dizin sync_all.
+#[optimize(size)]
 pub fn save_atomic(path: &Path, state: &LauncherState) -> Result<(), CoreError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -156,6 +157,7 @@ pub fn save_atomic(path: &Path, state: &LauncherState) -> Result<(), CoreError> 
 }
 
 /// Bozuk veya daha yeni surumlu dosyayi asla sessizce ezmez; zaman damgali kopya saklar.
+#[optimize(size)]
 pub fn load_with_recovery_detail(path: &Path) -> (LauncherState, RecoveryStatus, Option<u32>) {
     let primary_exists = path.exists();
     if primary_exists {
