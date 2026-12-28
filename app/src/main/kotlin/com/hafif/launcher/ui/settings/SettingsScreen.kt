@@ -48,6 +48,7 @@ import com.hafif.launcher.R
 import com.hafif.launcher.bridge.SettingsRouteId
 import com.hafif.launcher.bridge.SettingsSearchHit
 import com.hafif.launcher.bridge.SettingsSearchResponse
+import com.hafif.launcher.extended.LocalExtendedFeatureProvider
 import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.LauncherUiState
 import com.hafif.launcher.ui.components.LauncherIcons
@@ -65,6 +66,7 @@ private sealed interface SettingsRoute {
     data object Search : SettingsRoute
     data object Gestures : SettingsRoute
     data object Backup : SettingsRoute
+    data object Connected : SettingsRoute
     data object About : SettingsRoute
 }
 
@@ -90,6 +92,7 @@ fun SettingsScreen(
 ) {
     val launcherState = uiState.state ?: return
     val settings = launcherState.settings
+    val extendedFeatures = LocalExtendedFeatureProvider.current
     val backStack = remember { mutableStateListOf<SettingsRoute>(SettingsRoute.Home) }
     val searchState = rememberTextFieldState("")
     var searchResponse by remember { mutableStateOf(SettingsSearchResponse(emptyList(), emptyList())) }
@@ -367,6 +370,9 @@ fun SettingsScreen(
                                         )
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                                        extendedFeatures.SettingsConnectedEntryCard(
+                                            onOpenConnected = { backStack.add(SettingsRoute.Connected) },
+                                        )
                                         SettingsCategoryRow(
                                             icon = LauncherIcons.SwapPos,
                                             badgeBg = MaterialTheme.colorScheme.tertiaryContainer,
@@ -495,6 +501,10 @@ fun SettingsScreen(
                                 highlightNonce = highlightNonce,
                                 onBack = popBack,
                             )
+                        }
+
+                        entry<SettingsRoute.Connected> {
+                            extendedFeatures.SettingsConnectedScreen(onBack = popBack)
                         }
 
                         entry<SettingsRoute.About> {

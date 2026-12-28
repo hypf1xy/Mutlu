@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ext_edition_badge">Genişletilmiş Sürüm (Extended)</string>
+    <string name="ext_edition_desc">Bağlantılı özellikler (GitHub güncelleme denetimi, Open-Meteo hava durumu, medya oynatıcı, yerel 127.0.0.1 MCP). Konum veya otomatik kurulum izni yok.</string>
+
+    <string name="ext_settings_title">Bağlantılı ve MCP</string>
+    <string name="ext_settings_sub">Güncellemeler, hava durumu, medya oynatıcı, yerel MCP sunucusu</string>
+
+    <!-- Update checker -->
+    <string name="ext_update_title">GitHub Güncelleme Denetleyici</string>
+    <string name="ext_update_auto_toggle">Güncellemeleri günlük denetle</string>
+    <string name="ext_update_check_now">Şimdi denetle</string>
+    <string name="ext_update_checking">GitHub Releases denetleniyor…</string>
+    <string name="ext_update_up_to_date">Güncelsiniz (v%1$s)</string>
+    <string name="ext_update_available">Yeni sürüm var: %1$s</string>
+    <string name="ext_update_open_release">Sürümü Aç</string>
+    <string name="ext_update_dismiss">Gizle</string>
+    <string name="ext_update_rate_limited">GitHub istek sınırı doldu. Daha sonra tekrar deneyin.</string>
+    <string name="ext_update_no_release">Henüz yayımlanmış sürüm bulunamadı.</string>
+    <string name="ext_update_error">Güncelleme denetimi başarısız: %1$s</string>
+    <string name="ext_update_idle">Kurulu sürüm: v%1$s</string>
+    <string name="ext_update_last_checked">Son denetim: %1$s</string>
+
+    <!-- Weather -->
+    <string name="ext_weather_title">Hava Durumu (Open-Meteo)</string>
+    <string name="ext_weather_enable">Hava Durumunu Göster</string>
+    <string name="ext_weather_privacy_note">Yalnızca manuel şehir arama veya koordinat. Konum izni kullanılmaz.</string>
+    <string name="ext_weather_unit_f">Fahrenheit kullan (°F)</string>
+    <string name="ext_weather_city_hint">Şehir adı ara…</string>
+    <string name="ext_weather_search">Ara</string>
+    <string name="ext_weather_manual_lat">Enlem (-90..90)</string>
+    <string name="ext_weather_manual_lon">Boylam (-180..180)</string>
+    <string name="ext_weather_manual_name">Etiket (isteğe bağlı)</string>
+    <string name="ext_weather_save_coords">Koordinatları Kaydet</string>
+    <string name="ext_weather_invalid_coords">Geçersiz koordinat. Enlem -90..90, boylam -180..180 olmalı.</string>
+    <string name="ext_weather_selected">Konum: %1$s</string>
+    <string name="ext_weather_stale">Çevrimdışı önbellek</string>
+    <string name="ext_weather_unavailable">Hava durumu alınamadı</string>
+    <string name="ext_weather_refresh">Yenile</string>
+    <string name="ext_weather_feels">Hissedilen %1$s</string>
+    <string name="ext_weather_hl">Y %1$s · D %2$s</string>
+    <string name="ext_weather_precip">Yağış %%%1$d</string>
+    <string name="ext_weather_wind">%1$.0f km/sa</string>
+    <string name="ext_weather_clear">Açık</string>
+    <string name="ext_weather_partly_cloudy">Parçalı bulutlu</string>
+    <string name="ext_weather_cloudy">Bulutlu</string>
+    <string name="ext_weather_fog">Sisli</string>
+    <string name="ext_weather_drizzle">Çisenti</string>
+    <string name="ext_weather_rain">Yağmurlu</string>
+    <string name="ext_weather_snow">Karlı</string>
+    <string name="ext_weather_thunderstorm">Fırtına</string>
+    <string name="ext_weather_unknown">Hava</string>
+
+    <!-- Media player -->
+    <string name="ext_media_title">Medya Oynatıcı</string>
+    <string name="ext_media_enable">Medya Oynatıcı kontrollerini aç</string>
+    <string name="ext_media_perm_needed">Aktif medya oturumlarını kontrol etmek için Bildirim Erişimi verin.</string>
+    <string name="ext_media_open_access">Bildirim Erişimini Aç</string>
+    <string name="ext_media_idle">Aktif medya oynatma yok</string>
+    <string name="ext_media_play">Oynat</string>
+    <string name="ext_media_pause">Duraklat</string>
+    <string name="ext_media_prev">Önceki</string>
+    <string name="ext_media_next">Sonraki</string>
+    <string name="ext_media_switch_source">Kaynak %1$d/%2$d</string>
+
+    <!-- Local MCP server -->
+    <string name="ext_mcp_title">Yerel MCP Sunucusu (127.0.0.1)</string>
+    <string name="ext_mcp_toggle">Yerel MCP sunucusunu aç</string>
+    <string name="ext_mcp_status_running">Çalışıyor: %1$s</string>
+    <string name="ext_mcp_status_stopped">Durduruldu (varsayılan kapalı)</string>
+    <string name="ext_mcp_port_label">Loopback port (1024–65535)</string>
+    <string name="ext_mcp_port_save">Portu Uygula</string>
+    <string name="ext_mcp_port_invalid">Port 1024 ile 65535 arasında olmalıdır.</string>
+    <string name="ext_mcp_token_label">Bearer Token</string>
+    <string name="ext_mcp_copy_token">Token Kopyala</string>
+    <string name="ext_mcp_rotate_token">Yenile</string>
+    <string name="ext_mcp_revoke_token">İptal Et</string>
+    <string name="ext_mcp_copy_endpoint">Adresi Kopyala</string>
+    <string name="ext_mcp_copied">Panoya kopyalandı</string>
+    <string name="ext_mcp_consent_title">Yerel MCP sunucusu açılsın mı?</string>
+    <string name="ext_mcp_consent_body">Bu işlem yalnızca 127.0.0.1:%1$d adresine bağlı bir ön plan hizmeti başlatır (ağa/internete açılmaz). Bearer token sahibi istemciler başlatıcı durumunu okuyabilir ve CoreTxCoordinator üzerinden değişiklik yapabilir. Tokenlar .lcfg yedeklerine dahil edilmez.</string>
+    <string name="ext_mcp_consent_confirm">Etkinleştir</string>
+    <string name="ext_mcp_consent_cancel">İptal</string>
+    <string name="ext_mcp_notif_channel">Yerel MCP Sunucusu</string>
+    <string name="ext_mcp_notif_title">Mutlu MCP Sunucusu aktif</string>
+    <string name="ext_mcp_notif_body">Dinlenen adres: 127.0.0.1:%1$d (yalnızca yerel)</string>
+    <string name="ext_mcp_stop">Durdur</string>
+    <string name="ext_mcp_snippet_label">Streamable HTTP (2025-03-26) uç noktası</string>
+</resources>

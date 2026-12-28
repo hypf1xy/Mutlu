@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.hafif.launcher.R
+import com.hafif.launcher.extended.LocalExtendedFeatureProvider
 import com.hafif.launcher.platform.CrashRecorder
 import com.hafif.launcher.ui.LauncherStateHolder
 
@@ -91,6 +92,7 @@ internal fun AboutSettingsPage(
                 }
             }
         }
+        LocalExtendedFeatureProvider.current.SettingsAboutExtendedSection()
         if (!crashText.isNullOrBlank()) {
             SettingsGroupCard {
                 val crashCopiedMsg = stringResource(R.string.crash_log_copied)

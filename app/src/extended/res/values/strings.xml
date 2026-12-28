@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ext_edition_badge">Extended Edition</string>
+    <string name="ext_edition_desc">Connected conveniences (GitHub update check, Open-Meteo weather, media player, local 127.0.0.1 MCP). No location or self-install permissions.</string>
+
+    <string name="ext_settings_title">Connected &amp; MCP</string>
+    <string name="ext_settings_sub">Updates, weather, media player, local MCP server</string>
+
+    <!-- Update checker -->
+    <string name="ext_update_title">GitHub Update Checker</string>
+    <string name="ext_update_auto_toggle">Check daily for updates</string>
+    <string name="ext_update_check_now">Check now</string>
+    <string name="ext_update_checking">Checking GitHub Releases…</string>
+    <string name="ext_update_up_to_date">You are up to date (v%1$s)</string>
+    <string name="ext_update_available">Update available: %1$s</string>
+    <string name="ext_update_open_release">Open Release</string>
+    <string name="ext_update_dismiss">Dismiss</string>
+    <string name="ext_update_rate_limited">GitHub rate limit reached. Try again later.</string>
+    <string name="ext_update_no_release">No published release found yet.</string>
+    <string name="ext_update_error">Update check failed: %1$s</string>
+    <string name="ext_update_idle">Current version: v%1$s</string>
+    <string name="ext_update_last_checked">Last checked: %1$s</string>
+
+    <!-- Weather -->
+    <string name="ext_weather_title">Weather (Open-Meteo)</string>
+    <string name="ext_weather_enable">Show Weather</string>
+    <string name="ext_weather_privacy_note">Manual city search or coordinates only. No location permission used.</string>
+    <string name="ext_weather_unit_f">Use Fahrenheit (°F)</string>
+    <string name="ext_weather_city_hint">Search city name…</string>
+    <string name="ext_weather_search">Search</string>
+    <string name="ext_weather_manual_lat">Latitude (-90..90)</string>
+    <string name="ext_weather_manual_lon">Longitude (-180..180)</string>
+    <string name="ext_weather_manual_name">Label (optional)</string>
+    <string name="ext_weather_save_coords">Save Coordinates</string>
+    <string name="ext_weather_invalid_coords">Invalid coordinates. Use lat -90..90 and lon -180..180.</string>
+    <string name="ext_weather_selected">Location: %1$s</string>
+    <string name="ext_weather_stale">Offline cache</string>
+    <string name="ext_weather_unavailable">Weather unavailable</string>
+    <string name="ext_weather_refresh">Refresh</string>
+    <string name="ext_weather_feels">Feels %1$s</string>
+    <string name="ext_weather_hl">H %1$s · L %2$s</string>
+    <string name="ext_weather_precip">Rain %1$d%%</string>
+    <string name="ext_weather_wind">%1$.0f km/h</string>
+    <string name="ext_weather_clear">Clear</string>
+    <string name="ext_weather_partly_cloudy">Partly cloudy</string>
+    <string name="ext_weather_cloudy">Cloudy</string>
+    <string name="ext_weather_fog">Fog</string>
+    <string name="ext_weather_drizzle">Drizzle</string>
+    <string name="ext_weather_rain">Rain</string>
+    <string name="ext_weather_snow">Snow</string>
+    <string name="ext_weather_thunderstorm">Thunderstorm</string>
+    <string name="ext_weather_unknown">Weather</string>
+
+    <!-- Media player -->
+    <string name="ext_media_title">Media Player</string>
+    <string name="ext_media_enable">Enable Media Player controls</string>
+    <string name="ext_media_perm_needed">Grant Notification Access to control active media sessions.</string>
+    <string name="ext_media_open_access">Open Notification Access</string>
+    <string name="ext_media_idle">No active media playback</string>
+    <string name="ext_media_play">Play</string>
+    <string name="ext_media_pause">Pause</string>
+    <string name="ext_media_prev">Previous</string>
+    <string name="ext_media_next">Next</string>
+    <string name="ext_media_switch_source">Switch %1$d/%2$d</string>
+
+    <!-- Local MCP server -->
+    <string name="ext_mcp_title">Local MCP Server (127.0.0.1)</string>
+    <string name="ext_mcp_toggle">Enable local MCP server</string>
+    <string name="ext_mcp_status_running">Running on %1$s</string>
+    <string name="ext_mcp_status_stopped">Stopped (default off)</string>
+    <string name="ext_mcp_port_label">Loopback port (1024–65535)</string>
+    <string name="ext_mcp_port_save">Apply Port</string>
+    <string name="ext_mcp_port_invalid">Port must be between 1024 and 65535.</string>
+    <string name="ext_mcp_token_label">Bearer Token</string>
+    <string name="ext_mcp_copy_token">Copy Token</string>
+    <string name="ext_mcp_rotate_token">Rotate</string>
+    <string name="ext_mcp_revoke_token">Revoke</string>
+    <string name="ext_mcp_copy_endpoint">Copy Endpoint</string>
+    <string name="ext_mcp_copied">Copied to clipboard</string>
+    <string name="ext_mcp_consent_title">Enable local MCP server?</string>
+    <string name="ext_mcp_consent_body">This starts a foreground service bound strictly to 127.0.0.1:%1$d (never LAN/internet). Clients with your Bearer token can read launcher state and apply edits through CoreTxCoordinator. Tokens are never included in .lcfg backups.</string>
+    <string name="ext_mcp_consent_confirm">Enable</string>
+    <string name="ext_mcp_consent_cancel">Cancel</string>
+    <string name="ext_mcp_notif_channel">Local MCP Server</string>
+    <string name="ext_mcp_notif_title">Mutlu MCP Server active</string>
+    <string name="ext_mcp_notif_body">Listening on 127.0.0.1:%1$d (loopback only)</string>
+    <string name="ext_mcp_stop">Stop</string>
+    <string name="ext_mcp_snippet_label">Streamable HTTP (2025-03-26) endpoint</string>
+</resources>

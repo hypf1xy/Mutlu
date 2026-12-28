@@ -238,6 +238,9 @@ object RustCore {
 
     private val coordinator = CoreTxCoordinator(::dispatch)
 
+    internal val txCoordinator: CoreTxCoordinator
+        get() = coordinator
+
     fun isLoaded(): Boolean = loadError == null
 
     fun currentRevision(): Long = coordinator.currentRevision()

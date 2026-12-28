@@ -122,6 +122,19 @@ android {
         versionName = "0.8.1"
     }
 
+    flavorDimensions += "edition"
+    productFlavors {
+        create("offline") {
+            dimension = "edition"
+            isDefault = true
+            applicationId = "com.mutlu.launcher"
+        }
+        create("extended") {
+            dimension = "edition"
+            applicationId = "com.mutlu.launcher.extended"
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("releaseEnv") {
@@ -258,6 +271,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    "extendedImplementation"(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit4)
     if (useBaselineProfile) {

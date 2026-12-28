@@ -1,0 +1,14 @@
+{
+  "imports": [
+    {
+      "name": "caveman",
+      "source": "gemini-cli",
+      "importedAt": "2026-12-28T09:55:41Z",
+      "components": [
+        "skills",
+        "agents",
+        "commands"
+      ]
+    }
+  ]
+}

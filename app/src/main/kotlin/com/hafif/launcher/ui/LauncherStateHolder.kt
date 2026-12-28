@@ -20,6 +20,7 @@ import com.hafif.launcher.bridge.BuiltinWidgetItem
 import com.hafif.launcher.bridge.BuiltinWidgetKind
 import com.hafif.launcher.bridge.BuiltinWidgetStyle
 import com.hafif.launcher.bridge.CoreCommand
+import com.hafif.launcher.bridge.CoreSnapshot
 import com.hafif.launcher.bridge.DEFAULT_AT_A_GLANCE_SLOTS
 import com.hafif.launcher.bridge.DockItem
 import com.hafif.launcher.bridge.FolderItem
@@ -1744,6 +1745,12 @@ class LauncherStateHolder(
     }
 
     fun notifyStatus(message: String) = showStatus(message)
+
+    fun applyExternalSnapshot(snapshot: CoreSnapshot) {
+        scope.launch {
+            publishState(snapshot.state, revision = snapshot.revision)
+        }
+    }
 
     private fun showStatus(message: String) {
         _uiState.update { it.copy(statusMessage = message) }

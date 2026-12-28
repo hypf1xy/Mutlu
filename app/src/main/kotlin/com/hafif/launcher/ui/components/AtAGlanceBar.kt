@@ -15,6 +15,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -52,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.AtAGlanceSlot
 import com.hafif.launcher.bridge.DEFAULT_AT_A_GLANCE_SLOTS
+import com.hafif.launcher.extended.LocalExtendedFeatureProvider
 import com.hafif.launcher.platform.LocaleHelper
 import com.hafif.launcher.platform.TorchController
 import java.text.SimpleDateFormat
@@ -147,6 +150,7 @@ private fun openBatterySettings(context: Context) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AtAGlanceBar(
     torchController: TorchController,
@@ -223,10 +227,11 @@ fun AtAGlanceBar(
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
-        if (pillSlots.isNotEmpty()) {
-            Row(
+        val extendedFeatures = LocalExtendedFeatureProvider.current
+        if (pillSlots.isNotEmpty() || extendedFeatures.isExtended) {
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 pillSlots.forEach { slot ->
                     when (slot) {
@@ -295,6 +300,7 @@ fun AtAGlanceBar(
                         )
                     }
                 }
+                extendedFeatures.AtAGlanceWeatherSlot(Modifier)
             }
         }
     }

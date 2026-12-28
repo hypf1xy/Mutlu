@@ -1,9 +1,43 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APK="${1:-}"
+FLAVOR=""
+APK=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --flavor)
+      FLAVOR="${2:-}"
+      shift 2
+      ;;
+    --flavor=*)
+      FLAVOR="${1#--flavor=}"
+      shift
+      ;;
+    -h|--help)
+      echo "Kullanim: $0 [--flavor offline|extended] [apk-yolu]"
+      exit 0
+      ;;
+    *)
+      if [[ -z "${APK}" ]]; then
+        APK="$1"
+        shift
+      else
+        echo "HATA: Beklenmeyen arguman: $1" >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
+
 if [[ -z "${APK}" ]]; then
-  for cand in     "app/build/outputs/apk/release/app-release.apk"     "app/build/outputs/apk/release/app-release-unsigned.apk"     "app/build/outputs/apk/preview/app-preview.apk"; do
+  for cand in \
+    "app/build/outputs/apk/offline/release/app-offline-release.apk" \
+    "app/build/outputs/apk/offline/release/app-offline-release-unsigned.apk" \
+    "app/build/outputs/apk/offline/preview/app-offline-preview.apk" \
+    "app/build/outputs/apk/release/app-release.apk" \
+    "app/build/outputs/apk/release/app-release-unsigned.apk" \
+    "app/build/outputs/apk/preview/app-preview.apk"; do
     if [[ -f "${cand}" ]]; then
       if [[ -z "${APK}" || "${cand}" -nt "${APK}" ]]; then
         APK="${cand}"
@@ -16,7 +50,20 @@ if [[ -z "${APK}" || ! -f "${APK}" ]]; then
   exit 1
 fi
 
-echo "=== RELEASE RAPORU ==="
+if [[ -z "${FLAVOR}" ]]; then
+  if [[ "${APK}" == *"extended"* ]]; then
+    FLAVOR="extended"
+  else
+    FLAVOR="offline"
+  fi
+fi
+
+if [[ "${FLAVOR}" != "offline" && "${FLAVOR}" != "extended" ]]; then
+  echo "HATA: Gecersiz flavor '${FLAVOR}' (offline veya extended olmali)." >&2
+  exit 1
+fi
+
+echo "=== RELEASE RAPORU (${FLAVOR}) ==="
 echo "APK: ${APK}"
 ls -lh "${APK}"
 APK_BYTES="$(wc -c < "${APK}" | tr -d '[:space:]')"
@@ -100,16 +147,31 @@ fi
 AAPT2="${SDK}/build-tools/37.0.0/aapt2"
 if [[ -x "${AAPT2}" ]]; then
   echo ""
-  echo "--- Manifest Izin Allowlist Kontrolu ---"
+  echo "--- Manifest Izin Allowlist Kontrolu (${FLAVOR}) ---"
   PERMS="$("${AAPT2}" dump permissions "${APK}")"
   echo "${PERMS}"
-  BAD_PERMS="$(echo "${PERMS}" | grep "^uses-permission:" | grep -vE "android[.]permission[.](EXPAND_STATUS_BAR|ACCESS_HIDDEN_PROFILES|SET_WALLPAPER|REQUEST_DELETE_PACKAGES)|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)"
+
+  FORBIDDEN_ALL="android[.]permission[.](QUERY_ALL_PACKAGES|READ_MEDIA_IMAGES|REQUEST_INSTALL_PACKAGES|CAMERA|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|SYSTEM_ALERT_WINDOW)"
+  BAD_FORBIDDEN="$(echo "${PERMS}" | grep "^uses-permission:" | grep -E "${FORBIDDEN_ALL}" || true)"
+  if [[ -n "${BAD_FORBIDDEN}" ]]; then
+    echo "HATA: Her iki flavor icin yasak izin tespit edildi:" >&2
+    echo "${BAD_FORBIDDEN}" >&2
+    exit 1
+  fi
+
+  if [[ "${FLAVOR}" == "offline" ]]; then
+    ALLOW_RE="android[.]permission[.](EXPAND_STATUS_BAR|ACCESS_HIDDEN_PROFILES|SET_WALLPAPER|REQUEST_DELETE_PACKAGES)|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  else
+    ALLOW_RE="android[.]permission[.](EXPAND_STATUS_BAR|ACCESS_HIDDEN_PROFILES|SET_WALLPAPER|REQUEST_DELETE_PACKAGES|INTERNET|ACCESS_NETWORK_STATE|WAKE_LOCK|RECEIVE_BOOT_COMPLETED|FOREGROUND_SERVICE|FOREGROUND_SERVICE_SPECIAL_USE)|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  fi
+
+  BAD_PERMS="$(echo "${PERMS}" | grep "^uses-permission:" | grep -vE "${ALLOW_RE}" || true)"
   if [[ -n "${BAD_PERMS}" ]]; then
-    echo "HATA: Allowlist disi izin tespit edildi:" >&2
+    echo "HATA: '${FLAVOR}' allowlist disi izin tespit edildi:" >&2
     echo "${BAD_PERMS}" >&2
     exit 1
   fi
-  echo "[OK] Tum izinler kilitli allowlist icinde."
+  echo "[OK] Tum izinler '${FLAVOR}' allowlist icinde."
 else
   echo "HATA: aapt2 bulunamadi (${AAPT2})" >&2
   exit 1
@@ -117,6 +179,14 @@ fi
 
 echo ""
 echo "--- R8 Config Analyzer ve Mapping Dosyalari ---"
-for r in   "app/build/reports/r8/r8-config-analyzer-release.html"   "app/build/outputs/mapping/release/configanalyzer.html"   "app/build/outputs/mapping/preview/mapping.txt"   "app/build/outputs/mapping/release/mapping.txt"; do
-  [[ -f "${r}" ]] && echo "[VAR] ${r}"
+for r in \
+  "app/build/reports/r8/r8-config-analyzer-${FLAVOR}Release.html" \
+  "app/build/reports/r8/r8-config-analyzer-${FLAVOR}-release.html" \
+  "app/build/reports/r8/r8-config-analyzer-release.html" \
+  "app/build/outputs/mapping/${FLAVOR}Release/configanalyzer.html" \
+  "app/build/outputs/mapping/${FLAVOR}Preview/mapping.txt" \
+  "app/build/outputs/mapping/${FLAVOR}Release/mapping.txt"; do
+  if [[ -f "${r}" ]]; then
+    echo "[VAR] ${r}"
+  fi
 done

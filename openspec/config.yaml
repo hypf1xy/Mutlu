@@ -4,11 +4,12 @@ context: |
   Mutlu Launcher: fully offline Android 10+ (API 29-37, targetSdk 37) launcher.
   Architecture: Rust 2024 core (`core/`, `postcard` serialization) + thin Jetpack Compose (Material 3) shell (`app/src/main/kotlin/com/hafif/launcher/`).
   Bridge: `app/src/main/kotlin/com/hafif/launcher/bridge/RustCore.kt`.
-  App IDs: `com.mutlu.launcher` (release) / `com.mutlu.launcher.preview` (preview).
+  App IDs: `com.mutlu.launcher` (`offline` default) / `com.mutlu.launcher.extended` (`extended` opt-in), with `.debug`, `.preview`, `.fast` suffixes.
   Toolchain: JDK 17, Android SDK API 37.1, Build Tools 37.0.0, NDK r30 (30.0.16248370), Rust 1.101.0, cargo-ndk 4.1.2, cargo-deny 0.22.3.
   Hard constraints:
   - Read `PROTOCOL.md`, `BACKUP_FORMAT.md`, `PERMISSIONS.md`, `BASELINE.md`, and `RELEASE_CHECKLIST.md` before changing contracts.
-  - NEVER add `INTERNET`, `QUERY_ALL_PACKAGES`, `READ_MEDIA_IMAGES`, `REQUEST_INSTALL_PACKAGES`, or `CAMERA`. Only `PERMISSIONS.md` allowlist applies.
+  - `offline` flavor MUST stay 100% offline: NEVER add `INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE*`, or `SYSTEM_ALERT_WINDOW` to `offline`.
+  - BOTH `offline` and `extended` flavors: NEVER add `QUERY_ALL_PACKAGES`, `READ_MEDIA_IMAGES`, `REQUEST_INSTALL_PACKAGES`, `CAMERA`, `ACCESS_FINE_LOCATION`, or `ACCESS_COARSE_LOCATION`. Only `PERMISSIONS.md` per-flavor allowlists apply.
   - Preserve `.lcfg` v2 (`CRC-32`, 8 MiB streaming cap), frozen `v1 -> v2 -> v3` migrations, atomic rollback, and golden-byte fixtures.
   - Keep business logic and search/state in `core/`; keep Compose screens thin and modular.
   - Preserve `arm64-v8a` 16 KB ELF page alignment (`zipalign -P 16`) and R8 configuration.

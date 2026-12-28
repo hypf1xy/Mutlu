@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.AppCatalogEntry
+import com.hafif.launcher.extended.LocalExtendedFeatureProvider
 import com.hafif.launcher.platform.GestureAction
 import com.hafif.launcher.platform.LocaleHelper
 import com.hafif.launcher.platform.TorchController
@@ -134,6 +135,7 @@ fun InLauncherDynamicIsland(
                     }
                 }
             }
+            LocalExtendedFeatureProvider.current.DynamicIslandMediaChip(Modifier.padding(top = 4.dp))
             AnimatedVisibility(visible = expanded) {
                 Row(
                     modifier = Modifier.padding(top = 8.dp),

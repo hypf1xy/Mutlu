@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.AppCatalogEntry
 import com.hafif.launcher.cache.IconCache
+import com.hafif.launcher.extended.LocalExtendedFeatureProvider
 import com.hafif.launcher.platform.ALL_CONTROL_PANEL_TILES
 import com.hafif.launcher.platform.DEFAULT_CONTROL_PANEL_TILES
 import com.hafif.launcher.platform.GestureAction
@@ -230,6 +231,10 @@ fun ControlPanelSheet(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+
+                if (!editMode) {
+                    LocalExtendedFeatureProvider.current.ControlPanelExtendedSection(Modifier.fillMaxWidth())
                 }
 
                 if (pinnedApps.isNotEmpty() && !editMode) {

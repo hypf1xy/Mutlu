@@ -70,9 +70,11 @@ jobs:
           echo "ANDROID_NDK_HOME=${NDK_HOME}" >> "${GITHUB_ENV}"
       - name: cargo-ndk kur
         run: cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
-      - name: Debug derleme + JVM test + Lint + R8 Config Analizi + Release
+      - name: Her iki flavor (offline & extended) — Preview + Test + Lint + R8
         run: |
           chmod +x scripts/build-rust.sh scripts/release-report.sh gradlew
-          ./gradlew assembleDebug testDebugUnitTest lintDebug :app:analyzeReleaseR8Config assembleRelease -PrustReleaseAbis=arm64-v8a
-      - name: Release APK boyut, izin ve 16 KB kontrolü
-        run: ./scripts/release-report.sh
+          ./gradlew :app:assembleOfflinePreview :app:assembleExtendedPreview -PrustReleaseAbis=arm64-v8a testOfflineDebugUnitTest testExtendedDebugUnitTest lintOfflineDebug lintExtendedDebug :app:analyzeOfflineReleaseR8Config :app:analyzeExtendedReleaseR8Config
+      - name: Offline & Extended APK boyut, izin ve 16 KB kontrolü
+        run: |
+          ./scripts/release-report.sh --flavor offline app/build/outputs/apk/offline/preview/app-offline-preview.apk
+          ./scripts/release-report.sh --flavor extended app/build/outputs/apk/extended/preview/app-extended-preview.apk

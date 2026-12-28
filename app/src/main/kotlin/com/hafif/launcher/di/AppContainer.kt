@@ -3,6 +3,8 @@ package com.hafif.launcher.di
 import android.content.Context
 import com.hafif.launcher.bridge.RustCore
 import com.hafif.launcher.cache.IconCache
+import com.hafif.launcher.extended.ExtendedFeatureProvider
+import com.hafif.launcher.extended.createExtendedFeatureProvider
 import com.hafif.launcher.platform.IconPackManager
 import com.hafif.launcher.platform.LauncherAppsManager
 import com.hafif.launcher.platform.LauncherWidgetHost
@@ -20,4 +22,5 @@ class AppContainer(context: Context) {
     val uiPrefs: UiPreferences = UiPreferences(appContext)
     val torchController: TorchController = TorchController(appContext)
     val stateFile: File = File(appContext.filesDir, "launcher_state.hlcf")
+    internal val extendedFeatures: ExtendedFeatureProvider = createExtendedFeatureProvider()
 }

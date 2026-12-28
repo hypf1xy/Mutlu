@@ -1,0 +1,31 @@
+{
+  "auto-flow": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 /home/yasin/.gemini/config/scripts/agy-auto-hooks.py pre-invocation",
+        "timeout": 10
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /home/yasin/.gemini/config/scripts/agy-auto-hooks.py post-tool",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 /home/yasin/.gemini/config/scripts/agy-auto-hooks.py stop",
+        "timeout": 10
+      }
+    ]
+  }
+}

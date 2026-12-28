@@ -65,6 +65,7 @@ import com.hafif.launcher.bridge.AppCatalogEntry
 import com.hafif.launcher.bridge.GridPos
 import com.hafif.launcher.bridge.ThemeMode
 import com.hafif.launcher.di.AppContainer
+import com.hafif.launcher.extended.LocalExtendedFeatureProvider
 import com.hafif.launcher.platform.CrashRecorder
 import com.hafif.launcher.platform.GestureAction
 import com.hafif.launcher.platform.LocaleHelper
@@ -159,6 +160,12 @@ class MainActivity : ComponentActivity() {
         )
         stateHolder.initialize()
         stateHolder.onPinItemIntent(intent)
+        container.extendedFeatures.initialize(
+            context = applicationContext,
+            coordinator = container.rustCore.txCoordinator,
+            stateFile = container.stateFile,
+            onExternalSnapshot = stateHolder::applyExternalSnapshot,
+        )
 
         setContent {
             val uiState by stateHolder.uiState.collectAsStateWithLifecycle()
@@ -259,6 +266,7 @@ class MainActivity : ComponentActivity() {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         stateHolder.refreshRuntimeStatuses()
+                        container.extendedFeatures.onResume()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -451,6 +459,7 @@ class MainActivity : ComponentActivity() {
                 LocalIconStyle provides iconStyle,
                 LocalMotionProfile provides motionProfile,
                 LocalLauncherDensity provides densitySpec,
+                LocalExtendedFeatureProvider provides container.extendedFeatures,
                 LocalNotificationBadgeState provides NotificationBadgeState(
                     showNumbers = uiState.notificationBadgeMode == NotificationBadgeMode.Count,
                     countsByPackage = activeNotifCounts,
@@ -862,6 +871,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::container.isInitialized) {
+            container.extendedFeatures.shutdown()
+        }
         if (::stateHolder.isInitialized) {
             stateHolder.destroy()
         }
