@@ -3,6 +3,8 @@ package com.hafif.launcher.ui.drawer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -71,7 +74,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +91,7 @@ import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.LauncherUiState
 import com.hafif.launcher.ui.components.AppIconTile
 import com.hafif.launcher.ui.components.LauncherIcons
+import com.hafif.launcher.ui.shouldStartDrawerDrag
 import java.util.Locale
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -157,6 +163,9 @@ fun AppDrawerSheet(
     val cacheWindow = remember { LazyLayoutCacheWindow(ahead = 120.dp, behind = 60.dp) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val hostView = LocalView.current
+    val density = LocalDensity.current
+    val drawerDragSlopPx = with(density) { 12.dp.toPx() }
     var activeLetter by remember { mutableStateOf<Char?>(null) }
     var railHeightPx by remember { mutableIntStateOf(1) }
     var newTagDialogOpen by remember { mutableStateOf(false) }
@@ -251,7 +260,13 @@ fun AppDrawerSheet(
                     unfocusedIndicatorColor = Color.Transparent,
                     disabledIndicatorColor = Color.Transparent,
                 ),
-                placeholder = { Text(stringResource(R.string.search_hint)) },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.search_hint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = LauncherIcons.Search,
@@ -500,7 +515,7 @@ fun AppDrawerSheet(
                                                 labelSizeSp = labelSizeSp,
                                                 onWallpaper = false,
                                                 modifier = Modifier.weight(1f),
-                                                onClick = { stateHolder.launchApp(entry) },
+                                                onClick = { stateHolder.launchApp(entry, drawerAnchors[entry.key.stableId], hostView) },
                                                 onLongClick = {
                                                     stateHolder.openContextMenu(ContextMenuTarget.AppFromDrawer(entry))
                                                 },
@@ -539,7 +554,7 @@ fun AppDrawerSheet(
                                                 labelSizeSp = labelSizeSp,
                                                 onWallpaper = false,
                                                 modifier = Modifier.weight(1f),
-                                                onClick = { stateHolder.launchApp(entry) },
+                                                onClick = { stateHolder.launchApp(entry, drawerAnchors[entry.key.stableId], hostView) },
                                                 onLongClick = {
                                                     stateHolder.openContextMenu(ContextMenuTarget.AppFromDrawer(entry))
                                                 },
@@ -555,11 +570,61 @@ fun AppDrawerSheet(
                         }
 
                         items(visibleList, key = { it.key.stableId }, contentType = { "app" }) { entry ->
+                            val curEntry by rememberUpdatedState(entry)
                             Box(
-                                modifier = Modifier.onGloballyPositioned { coords ->
-                                    val b = coords.boundsInRoot()
-                                    drawerAnchors[entry.key.stableId] = AnchorRect(b.left, b.top, b.right, b.bottom)
-                                },
+                                modifier = Modifier
+                                    .onGloballyPositioned { coords ->
+                                        val b = coords.boundsInRoot()
+                                        drawerAnchors[entry.key.stableId] = AnchorRect(b.left, b.top, b.right, b.bottom)
+                                    }
+                                    .pointerInput(entry.key.stableId) {
+                                        detectTapGestures(
+                                            onTap = {
+                                                stateHolder.launchApp(
+                                                    curEntry,
+                                                    drawerAnchors[curEntry.key.stableId],
+                                                    hostView,
+                                                )
+                                            },
+                                        )
+                                    }
+                                    .pointerInput(entry.key.stableId) {
+                                        var totalDrag = Offset.Zero
+                                        var dragStarted = false
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                totalDrag = Offset.Zero
+                                                dragStarted = false
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                totalDrag += dragAmount
+                                                if (!dragStarted && shouldStartDrawerDrag(totalDrag.getDistance(), drawerDragSlopPx)) {
+                                                    dragStarted = true
+                                                    change.consume()
+                                                    stateHolder.startDraggingDrawerApp(curEntry)
+                                                } else if (dragStarted) {
+                                                    change.consume()
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                if (!dragStarted) {
+                                                    stateHolder.openContextMenu(
+                                                        ContextMenuTarget.AppFromDrawer(
+                                                            curEntry,
+                                                            drawerAnchors[curEntry.key.stableId],
+                                                        ),
+                                                    )
+                                                }
+                                                dragStarted = false
+                                                totalDrag = Offset.Zero
+                                            },
+                                            onDragCancel = {
+                                                dragStarted = false
+                                                totalDrag = Offset.Zero
+                                            },
+                                        )
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 AppIconTile(
@@ -569,13 +634,10 @@ fun AppDrawerSheet(
                                     showLabel = showLabels,
                                     labelSizeSp = labelSizeSp,
                                     onWallpaper = false,
+                                    interactive = false,
                                     hasNotificationDot = showDots && entry.key.packageName in activeNotifPackages,
-                                    onClick = { stateHolder.launchApp(entry) },
-                                    onLongClick = {
-                                        stateHolder.openContextMenu(
-                                            ContextMenuTarget.AppFromDrawer(entry, drawerAnchors[entry.key.stableId]),
-                                        )
-                                    },
+                                    onClick = {},
+                                    onLongClick = {},
                                 )
                             }
                         }

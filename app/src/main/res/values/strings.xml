@@ -5,7 +5,7 @@
     <string name="dismiss">Kapat</string>
     <string name="cancel">İptal</string>
     <string name="open_drawer">Uygulamalar</string>
-    <string name="search_hint">Uygulama ara veya hesapla…</string>
+    <string name="search_hint">Uygulama ara, hesapla…</string>
     <string name="search_button">Ara</string>
     <string name="search_bar_bottom">Alt arama</string>
     <string name="search_bar_top">Üst arama</string>
@@ -192,7 +192,7 @@
     <string name="torch_unavailable">El feneri şu an kullanılamıyor</string>
     <string name="settings_wallpaper">Duvar Kâğıdı</string>
     <string name="settings_wallpaper_sub">Fotoğraf seç, kırp, AMOLED veya gradyan üret</string>
-    <string name="settings_search_hint">Ayar ara (ör. kilit, amoled, cam, yedek)…</string>
+    <string name="settings_search_hint">Ayar ara (kilit, yedek…)</string>
     <string name="settings_search_clear">Temizle</string>
     <string name="settings_search_related_label">İlgili ayarlar</string>
     <string name="settings_search_reason_prefix">İlgili: %1$s</string>

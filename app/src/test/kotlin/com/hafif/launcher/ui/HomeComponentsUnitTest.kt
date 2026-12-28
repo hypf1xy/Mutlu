@@ -1,11 +1,16 @@
 package com.hafif.launcher.ui
 
+import android.content.pm.ApplicationInfo
 import com.hafif.launcher.bridge.AppCatalogEntry
 import com.hafif.launcher.bridge.AppKey
 import com.hafif.launcher.bridge.FolderSortMode
+import com.hafif.launcher.bridge.GridPos
 import com.hafif.launcher.bridge.WidgetSlot
+import com.hafif.launcher.cache.hasTransparentBorderPixels
 import com.hafif.launcher.platform.NotificationBadgeMode
 import com.hafif.launcher.platform.NotificationDotService
+import com.hafif.launcher.platform.computeLaunchBounds
+import com.hafif.launcher.platform.isUserUninstallablePackage
 import com.hafif.launcher.ui.home.moveWidgetSlot
 import com.hafif.launcher.ui.home.removeWidgetSlot
 import com.hafif.launcher.ui.home.sortFolderEntries
@@ -78,5 +83,61 @@ class HomeComponentsUnitTest {
         assertTrue(NotificationDotService.activePackageCounts.value.isEmpty())
         assertTrue(NotificationDotService.activePackages.value.isEmpty())
         assertEquals(NotificationBadgeMode.Off.name, "Off")
+    }
+
+    @Test
+    fun uninstallFilterRejectsSelfAndSystemApps() {
+        val self = "com.mutlu.launcher"
+        assertFalse(isUserUninstallablePackage(self, self, 0))
+        assertFalse(isUserUninstallablePackage("com.android.settings", self, ApplicationInfo.FLAG_SYSTEM))
+        assertFalse(isUserUninstallablePackage("com.google.android.gm", self, ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))
+        assertTrue(isUserUninstallablePackage("com.example.userapp", self, ApplicationInfo.FLAG_HAS_CODE))
+    }
+
+    @Test
+    fun launchBoundsOffsetsScreenRectRelativeToHostView() {
+        val bounds = computeLaunchBounds(AnchorRect(100f, 200f, 220f, 320f), viewScreenX = 0, viewScreenY = 50)
+        assertEquals(100, bounds?.screenLeft)
+        assertEquals(250, bounds?.screenTop)
+        assertEquals(220, bounds?.screenRight)
+        assertEquals(370, bounds?.screenBottom)
+        assertEquals(100, bounds?.relStartX)
+        assertEquals(200, bounds?.relStartY)
+        assertEquals(120, bounds?.width)
+        assertEquals(120, bounds?.height)
+    }
+
+    @Test
+    fun legacyIconBorderCheckDetectsTransparencyOnlyWhenNeeded() {
+        val w = 32
+        val h = 32
+        val opaqueSquare = IntArray(w * h) { 0xFF223344.toInt() }
+        assertFalse(hasTransparentBorderPixels(opaqueSquare, w, h))
+
+        val transparentBorder = IntArray(w * h) { 0x00000000 }
+        // Fill center only
+        for (y in 8 until 24) {
+            for (x in 8 until 24) {
+                transparentBorder[y * w + x] = 0xFF223344.toInt()
+            }
+        }
+        assertTrue(hasTransparentBorderPixels(transparentBorder, w, h))
+    }
+
+    @Test
+    fun drawerDragHelpersClampBoundsAndRespectSlop() {
+        assertFalse(shouldStartDrawerDrag(8f, 12f))
+        assertFalse(shouldStartDrawerDrag(12f, 12f))
+        assertTrue(shouldStartDrawerDrag(12.5f, 12f))
+
+        val clamped = clampGridDropPos(
+            pos = GridPos(page = 5u, col = 6u, row = 9u, spanX = 1u, spanY = 1u),
+            pageCount = 3,
+            cols = 4,
+            rows = 5,
+        )
+        assertEquals(2.toUShort(), clamped.page)
+        assertEquals(3.toUByte(), clamped.col)
+        assertEquals(4.toUByte(), clamped.row)
     }
 }

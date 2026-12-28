@@ -1,5 +1,6 @@
 package com.hafif.launcher.platform
 
+import android.app.ActivityOptions
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -11,6 +12,7 @@ import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.res.Resources
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
@@ -20,9 +22,12 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
+import android.view.View
 import com.hafif.launcher.bridge.AppEntry
 import com.hafif.launcher.bridge.AppKey
 import com.hafif.launcher.bridge.ShortcutRef
+import com.hafif.launcher.ui.AnchorRect
+import kotlin.math.roundToInt
 
 data class AppShortcutItem(val info: ShortcutInfo, val label: String)
 
@@ -31,6 +36,53 @@ data class PrivateSpaceState(
     val isLocked: Boolean = false,
     val userHandle: UserHandle? = null,
 )
+
+data class LaunchBounds(
+    val screenLeft: Int,
+    val screenTop: Int,
+    val screenRight: Int,
+    val screenBottom: Int,
+    val relStartX: Int,
+    val relStartY: Int,
+    val width: Int,
+    val height: Int,
+) {
+    fun toScreenRect(): Rect = Rect(screenLeft, screenTop, screenRight, screenBottom)
+}
+
+internal fun computeLaunchBounds(
+    anchor: AnchorRect,
+    viewScreenX: Int,
+    viewScreenY: Int,
+): LaunchBounds? {
+    val w = (anchor.right - anchor.left).roundToInt()
+    val h = (anchor.bottom - anchor.top).roundToInt()
+    if (w <= 0 || h <= 0) return null
+    val relX = anchor.left.roundToInt()
+    val relY = anchor.top.roundToInt()
+    val sLeft = viewScreenX + relX
+    val sTop = viewScreenY + relY
+    return LaunchBounds(
+        screenLeft = sLeft,
+        screenTop = sTop,
+        screenRight = sLeft + w,
+        screenBottom = sTop + h,
+        relStartX = relX,
+        relStartY = relY,
+        width = w,
+        height = h,
+    )
+}
+
+internal fun isUserUninstallablePackage(
+    packageName: String,
+    selfPackageName: String,
+    appFlags: Int,
+): Boolean {
+    if (packageName == selfPackageName) return false
+    val systemMask = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+    return (appFlags and systemMask) == 0
+}
 
 class LauncherAppsManager(private val context: Context) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -184,15 +236,49 @@ class LauncherAppsManager(private val context: Context) {
         }
     }
 
-    fun launchApp(key: AppKey, isArchived: Boolean): Result<Boolean> {
+    fun launchApp(
+        key: AppKey,
+        isArchived: Boolean,
+        sourceAnchor: AnchorRect? = null,
+        sourceView: View? = null,
+    ): Result<Boolean> {
         val user = userForSerial(key.userSerial)
             ?: return Result.failure(IllegalStateException("Profil bulunamadı"))
         return runCatching {
+            val bounds = if (sourceAnchor != null && sourceView != null) {
+                val loc = IntArray(2)
+                sourceView.getLocationOnScreen(loc)
+                computeLaunchBounds(sourceAnchor, loc[0], loc[1])
+            } else {
+                null
+            }
+            val optsBundle = if (bounds != null && sourceView != null) {
+                val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    ActivityOptions.makeClipRevealAnimation(
+                        sourceView,
+                        bounds.relStartX,
+                        bounds.relStartY,
+                        bounds.width,
+                        bounds.height,
+                    )
+                } else {
+                    ActivityOptions.makeScaleUpAnimation(
+                        sourceView,
+                        bounds.relStartX,
+                        bounds.relStartY,
+                        bounds.width,
+                        bounds.height,
+                    )
+                }
+                options.toBundle()
+            } else {
+                null
+            }
             launcherApps.startMainActivity(
                 ComponentName(key.packageName, key.activityName),
                 user,
-                null,
-                null,
+                bounds?.toScreenRect(),
+                optsBundle,
             )
             isArchived && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
         }
@@ -209,6 +295,37 @@ class LauncherAppsManager(private val context: Context) {
                 null,
             )
         }
+    }
+
+    fun canUninstall(key: AppKey): Boolean {
+        if (key.packageName == context.packageName) return false
+        val user = userForSerial(key.userSerial)
+        val appInfo = try {
+            if (user != null) {
+                launcherApps.getApplicationInfo(key.packageName, 0, user)
+            } else {
+                null
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        } ?: try {
+            val pm = context.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(key.packageName, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(key.packageName, 0)
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            return false
+        } catch (_: RuntimeException) {
+            return false
+        }
+        return isUserUninstallablePackage(key.packageName, context.packageName, appInfo.flags)
     }
 
     fun requestUninstall(key: AppKey): Result<Unit> = runCatching {

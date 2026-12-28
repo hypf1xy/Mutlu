@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -517,7 +518,14 @@ fun FolderModalDialog(
                             if (sortedEntries.size >= 6) {
                                 OutlinedTextField(
                                     state = searchState,
-                                    placeholder = { Text(stringResource(R.string.folder_search_hint)) },
+                                    lineLimits = TextFieldLineLimits.SingleLine,
+                                    placeholder = {
+                                        Text(
+                                            text = stringResource(R.string.folder_search_hint),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                                 )
                             }

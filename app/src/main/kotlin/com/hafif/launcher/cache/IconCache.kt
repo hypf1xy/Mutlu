@@ -31,6 +31,38 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+private const val LEGACY_NEUTRAL_BG = 0xFFF2F4F7.toInt()
+
+/**
+ * Legacy (AdaptiveIconDrawable olmayan) ikon bitmap'inin köşe/kenar noktalarında
+ * şeffaflık olup olmadığını denetler. Tam opak kare ikonlar (ör. ADB) false döner.
+ */
+internal fun hasTransparentBorderPixels(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    alphaThreshold: Int = 240,
+): Boolean {
+    if (width <= 0 || height <= 0 || pixels.size < width * height) return false
+    val insetX = (width / 16).coerceIn(1, (width - 1) / 2)
+    val insetY = (height / 16).coerceIn(1, (height - 1) / 2)
+    val samplePoints = arrayOf(
+        insetX to insetY,
+        (width - 1 - insetX) to insetY,
+        insetX to (height - 1 - insetY),
+        (width - 1 - insetX) to (height - 1 - insetY),
+        (width / 2) to insetY,
+        (width / 2) to (height - 1 - insetY),
+        insetX to (height / 2),
+        (width - 1 - insetX) to (height / 2),
+    )
+    for ((x, y) in samplePoints) {
+        val alpha = (pixels[y * width + x] ushr 24) and 0xFF
+        if (alpha < alphaThreshold) return true
+    }
+    return false
+}
+
 private class CachedIcon(val image: ImageBitmap, val bytes: Int)
 
 data class IconRenderConfig(
@@ -329,10 +361,34 @@ class IconCache(context: Context) {
 
         val fallback = systemDrawable ?: packDrawable
         return if (fallback != null) {
-            drawSimpleDrawable(fallback, isArchived)
+            val raw = drawSimpleDrawable(fallback, isArchived = false)
+            val framed = if (hasTransparentBitmapBorder(raw)) {
+                val bg = createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
+                val bgCanvas = Canvas(bg)
+                bgCanvas.drawColor(if (config.themedIcons) config.themedBgColor else LEGACY_NEUTRAL_BG)
+                val pad = (iconPx * 0.14f)
+                val dst = RectF(pad, pad, iconPx - pad, iconPx - pad)
+                bgCanvas.drawBitmap(raw, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                raw.recycle()
+                bg
+            } else {
+                raw
+            }
+            val masked = applyShapeMask(framed, config.shape, isArchived)
+            framed.recycle()
+            masked
         } else {
             createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
         }
+    }
+
+    private fun hasTransparentBitmapBorder(bitmap: Bitmap): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return false
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        return hasTransparentBorderPixels(pixels, w, h)
     }
 
     private fun renderMonochrome(mono: Drawable, config: IconRenderConfig, isArchived: Boolean): Bitmap {

@@ -27,4 +27,7 @@ object LauncherIcons {
     val MoreHoriz: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_more_horiz)
     val Download: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_download)
     val Folder: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_folder)
+    val Delete: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_delete)
+    val Visibility: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_visibility)
+    val VisibilityOff: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_visibility_off)
 }

@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -257,6 +258,7 @@ class MainActivity : ComponentActivity() {
                     uiState.editingWidgetId != null ||
                     uiState.openFolder != null ||
                     uiState.draggingHomeItem != null ||
+                    uiState.draggingDrawerApp != null ||
                     uiState.searchOpen ||
                     uiState.drawerOpen
                 )
@@ -270,7 +272,7 @@ class MainActivity : ComponentActivity() {
                     uiState.workspaceMenuOpen -> stateHolder.setWorkspaceMenuOpen(false)
                     uiState.editingWidgetId != null -> stateHolder.setEditingWidgetId(null)
                     uiState.openFolder != null -> stateHolder.openFolder(null)
-                    uiState.draggingHomeItem != null -> stateHolder.cancelDragging()
+                    uiState.draggingHomeItem != null || uiState.draggingDrawerApp != null -> stateHolder.cancelDragging()
                     uiState.searchOpen -> stateHolder.setSearchOpen(false)
                     uiState.drawerOpen -> stateHolder.setDrawerOpen(false)
                 }
@@ -314,7 +316,8 @@ class MainActivity : ComponentActivity() {
             val screenHeightPx = with(density) {
                 LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(600f)
             }
-            val drawerDragRangePx = screenHeightPx * 0.36f
+            // 1:1 finger tracking: drag range matches sheet translation distance (0.85 * height)
+            val drawerDragRangePx = screenHeightPx * 0.85f
             val drawerProgress = remember { Animatable(if (uiState.drawerOpen) 1f else 0f) }
             var isDraggingDrawer by remember { mutableStateOf(false) }
 
@@ -331,44 +334,53 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            val onDrawerPullDelta: (Float) -> Unit = { deltaY ->
-                isDraggingDrawer = true
-                val next = (drawerProgress.value - deltaY / drawerDragRangePx).coerceIn(0f, 1f)
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    drawerProgress.snapTo(next)
+            val onDrawerPullDelta: (Float) -> Unit = remember(drawerDragRangePx) {
+                { deltaY ->
+                    isDraggingDrawer = true
+                    val next = (drawerProgress.value - deltaY / drawerDragRangePx).coerceIn(0f, 1f)
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        drawerProgress.snapTo(next)
+                    }
                 }
             }
-            val onDrawerPullSettle: (Float) -> Unit = { velocityY ->
-                val shouldOpen = velocityY < -420f || (velocityY <= 420f && drawerProgress.value > 0.24f)
-                stateHolder.setDrawerOpen(shouldOpen)
-                scope.launch {
-                    try {
-                        drawerProgress.animateTo(
-                            targetValue = if (shouldOpen) 1f else 0f,
-                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 440f),
-                        )
-                    } finally {
-                        isDraggingDrawer = false
+            val onDrawerPullSettle: (Float) -> Unit = remember {
+                { velocityY ->
+                    val shouldOpen = velocityY < -420f || (velocityY <= 420f && drawerProgress.value > 0.24f)
+                    stateHolder.setDrawerOpen(shouldOpen)
+                    scope.launch {
+                        try {
+                            drawerProgress.animateTo(
+                                targetValue = if (shouldOpen) 1f else 0f,
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 440f),
+                            )
+                        } finally {
+                            isDraggingDrawer = false
+                        }
                     }
                 }
             }
 
-            val searchProgress by animateFloatAsState(
+            val searchProgressState = animateFloatAsState(
                 targetValue = if (uiState.searchOpen) 1f else 0f,
                 animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f),
                 label = "searchProgress",
             )
             val blurAllowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 (settings?.blurEnabled ?: true)
-            val blurActive = blurAllowed && crossWindowBlurSupported &&
-                (drawerProgress.value > 0.01f || searchProgress > 0.01f)
-            val overlayProgress = maxOf(drawerProgress.value, searchProgress)
+            // Defer Animatable reads with derivedStateOf so dragging never recomposes root/workspace per frame
+            val drawerVisible by remember { derivedStateOf { drawerProgress.value > 0.004f } }
+            val blurActive by remember(blurAllowed, crossWindowBlurSupported) {
+                derivedStateOf {
+                    blurAllowed && crossWindowBlurSupported &&
+                        (drawerProgress.value > 0.01f || searchProgressState.value > 0.01f)
+                }
+            }
 
             LaunchedEffect(blurAllowed, crossWindowBlurSupported) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     snapshotFlow {
                         if (blurAllowed && crossWindowBlurSupported) {
-                            (maxOf(drawerProgress.value, searchProgress) * 76f).toInt().coerceIn(0, 76)
+                            (maxOf(drawerProgress.value, searchProgressState.value) * 76f).toInt().coerceIn(0, 76)
                         } else {
                             0
                         }
@@ -416,7 +428,7 @@ class MainActivity : ComponentActivity() {
                                 onDrawerPullDelta = onDrawerPullDelta,
                                 onDrawerPullSettle = onDrawerPullSettle,
                                 modifier = Modifier.graphicsLayer {
-                                    val p = overlayProgress
+                                    val p = maxOf(drawerProgress.value, searchProgressState.value)
                                     val sc = 1f - 0.06f * p
                                     scaleX = sc
                                     scaleY = sc
@@ -436,13 +448,13 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (uiState.drawerOpen || drawerProgress.value > 0.004f) {
+                        if (uiState.drawerOpen || drawerVisible) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
                                         val p = drawerProgress.value.coerceIn(0f, 1f)
-                                        translationY = (1f - p) * size.height * 0.72f
+                                        translationY = (1f - p) * size.height * 0.85f
                                         alpha = (p * 1.45f).coerceIn(0f, 1f)
                                     },
                             ) {

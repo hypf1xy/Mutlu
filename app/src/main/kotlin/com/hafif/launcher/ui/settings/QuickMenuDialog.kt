@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -45,9 +46,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -59,6 +62,7 @@ import com.hafif.launcher.platform.AppShortcutItem
 import com.hafif.launcher.ui.ContextMenuTarget
 import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.RenameTarget
+import com.hafif.launcher.ui.components.LauncherIcons
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -139,12 +143,12 @@ fun QuickMenuDialog(
         }
         val pivotY = if (anchor != null) (if (showAbove) 1f else 0f) else 0.5f
 
-        // Hafif arka plan karartma (ikon dokunma sürüklemesine geçerse anında kaybolur)
+        // Arka plan karartma (ikon dokunma sürüklemesine geçerse anında kaybolur)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = progress.value }
-                .background(Color.Black.copy(alpha = 0.24f))
+                .background(Color.Black.copy(alpha = 0.42f))
                 .clickable(
                     interactionSource = dismissInteraction,
                     indication = null,
@@ -154,23 +158,26 @@ fun QuickMenuDialog(
 
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = 14.dp,
+            shadowElevation = 18.dp,
             border = BorderStroke(
                 0.85.dp,
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f)),
+                    listOf(
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                    ),
                 ),
             ),
             modifier = Modifier
                 .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-                .widthIn(min = 216.dp, max = 268.dp)
+                .widthIn(min = 224.dp, max = 276.dp)
                 .heightIn(max = 460.dp)
                 .onSizeChanged { menuSize = it }
                 .graphicsLayer {
                     val p = progress.value
-                    val sc = 0.86f + 0.14f * p
+                    val sc = 0.88f + 0.12f * p
                     scaleX = sc
                     scaleY = sc
                     alpha = p.coerceIn(0f, 1f)
@@ -227,106 +234,110 @@ fun QuickMenuDialog(
                 when (target) {
                     is ContextMenuTarget.AppFromHome -> {
                         if (target.entry.isArchived) {
-                            MenuRow(stringResource(R.string.menu_restore)) {
+                            MenuRow(stringResource(R.string.menu_restore), icon = LauncherIcons.Download) {
                                 stateHolder.closeContextMenu()
                                 stateHolder.launchApp(target.entry)
                             }
                         }
-                        MenuRow(stringResource(R.string.menu_move)) {
+                        MenuRow(stringResource(R.string.menu_move), icon = LauncherIcons.SwapPos) {
                             stateHolder.startDraggingHomeItem(target.item)
                         }
-                        MenuRow(stringResource(R.string.menu_pin_dock)) {
+                        MenuRow(stringResource(R.string.menu_pin_dock), icon = LauncherIcons.Home) {
                             stateHolder.pinAppToDock(target.entry)
                         }
-                        MenuRow(stringResource(R.string.menu_remove_home)) {
+                        MenuRow(stringResource(R.string.menu_remove_home), icon = LauncherIcons.Close) {
                             stateHolder.removeHomeItem(target.item)
                         }
                     }
                     is ContextMenuTarget.AppFromDrawer -> {
                         if (target.entry.isArchived) {
-                            MenuRow(stringResource(R.string.menu_restore)) {
+                            MenuRow(stringResource(R.string.menu_restore), icon = LauncherIcons.Download) {
                                 stateHolder.closeContextMenu()
                                 stateHolder.launchApp(target.entry)
                             }
                         }
-                        MenuRow(stringResource(R.string.menu_add_home)) {
+                        MenuRow(stringResource(R.string.menu_add_home), icon = LauncherIcons.Home) {
                             stateHolder.addAppToHome(target.entry)
                         }
-                        MenuRow(stringResource(R.string.menu_pin_dock)) {
+                        MenuRow(stringResource(R.string.menu_pin_dock), icon = LauncherIcons.AppsGrid) {
                             stateHolder.pinAppToDock(target.entry)
                         }
-                        MenuRow(stringResource(R.string.menu_tags)) {
+                        MenuRow(stringResource(R.string.menu_tags), icon = LauncherIcons.Palette) {
                             stateHolder.openAppTagDialog(target.entry)
                         }
                     }
                     is ContextMenuTarget.AppFromDock -> {
-                        MenuRow(stringResource(R.string.menu_remove_dock)) {
+                        MenuRow(stringResource(R.string.menu_remove_dock), icon = LauncherIcons.Close) {
                             stateHolder.unpinDockSlot(target.slot)
                         }
                     }
                     is ContextMenuTarget.AppFromFolder -> {
-                        MenuRow(stringResource(R.string.menu_remove_from_folder)) {
+                        MenuRow(stringResource(R.string.menu_remove_from_folder), icon = LauncherIcons.Close) {
                             stateHolder.removeAppFromFolder(target.folder, target.entry)
                         }
-                        MenuRow(stringResource(R.string.menu_add_home)) {
+                        MenuRow(stringResource(R.string.menu_add_home), icon = LauncherIcons.Home) {
                             stateHolder.addAppToHome(target.entry)
                         }
-                        MenuRow(stringResource(R.string.menu_pin_dock)) {
+                        MenuRow(stringResource(R.string.menu_pin_dock), icon = LauncherIcons.AppsGrid) {
                             stateHolder.pinAppToDock(target.entry)
                         }
                     }
                     is ContextMenuTarget.FolderFromHome -> {
-                        MenuRow(stringResource(R.string.menu_open_folder)) {
+                        MenuRow(stringResource(R.string.menu_open_folder), icon = LauncherIcons.Folder) {
                             stateHolder.closeContextMenu()
                             stateHolder.openFolder(target.folder, target.anchor)
                         }
-                        MenuRow(stringResource(R.string.menu_rename)) {
+                        MenuRow(stringResource(R.string.menu_rename), icon = LauncherIcons.Edit) {
                             stateHolder.openRenameFolderDialog(target.folder)
                         }
                         MenuRow(
                             stringResource(
                                 if (target.folder.coverMode) R.string.menu_cover_mode_on else R.string.menu_cover_mode_off,
                             ),
+                            icon = LauncherIcons.Shapes,
                         ) {
                             stateHolder.closeContextMenu()
                             stateHolder.toggleFolderCoverMode(target.folder)
                         }
-                        MenuRow(stringResource(R.string.menu_move)) {
+                        MenuRow(stringResource(R.string.menu_move), icon = LauncherIcons.SwapPos) {
                             stateHolder.startDraggingHomeItem(target.item)
                         }
-                        MenuRow(stringResource(R.string.menu_remove_home)) {
+                        MenuRow(stringResource(R.string.menu_remove_home), icon = LauncherIcons.Close) {
                             stateHolder.removeHomeItem(target.item)
                         }
                     }
                     is ContextMenuTarget.FolderFromDock -> {
-                        MenuRow(stringResource(R.string.menu_open_folder)) {
+                        MenuRow(stringResource(R.string.menu_open_folder), icon = LauncherIcons.Folder) {
                             stateHolder.closeContextMenu()
                             stateHolder.openFolder(target.folder, target.anchor)
                         }
-                        MenuRow(stringResource(R.string.menu_rename)) {
+                        MenuRow(stringResource(R.string.menu_rename), icon = LauncherIcons.Edit) {
                             stateHolder.openRenameFolderDialog(target.folder)
                         }
                         MenuRow(
                             stringResource(
                                 if (target.folder.coverMode) R.string.menu_cover_mode_on else R.string.menu_cover_mode_off,
                             ),
+                            icon = LauncherIcons.Shapes,
                         ) {
                             stateHolder.closeContextMenu()
                             stateHolder.toggleFolderCoverMode(target.folder)
                         }
-                        MenuRow(stringResource(R.string.menu_remove_dock)) {
+                        MenuRow(stringResource(R.string.menu_remove_dock), icon = LauncherIcons.Close) {
                             stateHolder.unpinDockSlot(target.slot)
                         }
                     }
                 }
 
                 if (entry != null) {
-                    MenuRow(stringResource(R.string.menu_rename)) {
+                    val canUninstall = remember(entry.key.stableId) { stateHolder.canUninstall(entry) }
+                    MenuRow(stringResource(R.string.menu_rename), icon = LauncherIcons.Edit) {
                         stateHolder.openRenameAppDialog(entry)
                     }
                     MenuRow(
                         label = stringResource(R.string.menu_swipe_up_action),
                         subtitle = boundTargetLabel?.let { stringResource(R.string.menu_swipe_up_set_sub, it) },
+                        icon = LauncherIcons.Gesture,
                     ) {
                         stateHolder.openSwipeUpPicker(entry)
                     }
@@ -334,12 +345,19 @@ fun QuickMenuDialog(
                         label = stringResource(
                             if (entry.isHidden) R.string.menu_unhide else R.string.menu_hide,
                         ),
+                        icon = if (entry.isHidden) LauncherIcons.Visibility else LauncherIcons.VisibilityOff,
                     ) { stateHolder.toggleAppHidden(entry) }
-                    MenuRow(stringResource(R.string.menu_app_info)) {
+                    MenuRow(stringResource(R.string.menu_app_info), icon = LauncherIcons.Info) {
                         stateHolder.openAppInfo(entry)
                     }
-                    MenuRow(stringResource(R.string.menu_uninstall), isDanger = true) {
-                        stateHolder.uninstallApp(entry)
+                    if (canUninstall) {
+                        MenuRow(
+                            label = stringResource(R.string.menu_uninstall),
+                            icon = LauncherIcons.Delete,
+                            isDanger = true,
+                        ) {
+                            stateHolder.uninstallApp(entry)
+                        }
                     }
                 }
             }
@@ -446,7 +464,13 @@ fun SwipeUpAppPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     shape = RoundedCornerShape(50),
-                    placeholder = { Text(stringResource(R.string.search_hint)) },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.search_hint),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     trailingIcon = {
                         if (filterState.text.isNotEmpty()) {
                             TextButton(onClick = { filterState.clearText() }) { Text("×") }
@@ -484,28 +508,46 @@ fun SwipeUpAppPickerDialog(
 private fun MenuRow(
     label: String,
     subtitle: String? = null,
+    icon: ImageVector? = null,
     isDanger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Column(
+    val contentTint = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val iconTint = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 42.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 16.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        )
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp),
             )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = contentTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

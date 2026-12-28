@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import android.provider.Settings
+import android.view.View
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.AppCatalogEntry
 import com.hafif.launcher.bridge.AppKey
@@ -75,6 +76,25 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun clampGridDropPos(
+    pos: GridPos,
+    pageCount: Int,
+    cols: Int,
+    rows: Int,
+): GridPos {
+    val maxPage = (pageCount - 1).coerceAtLeast(0)
+    val maxCol = (cols - pos.spanX.toInt()).coerceAtLeast(0)
+    val maxRow = (rows - pos.spanY.toInt()).coerceAtLeast(0)
+    return pos.copy(
+        page = pos.page.toInt().coerceIn(0, maxPage).toUShort(),
+        col = pos.col.toInt().coerceIn(0, maxCol).toUByte(),
+        row = pos.row.toInt().coerceIn(0, maxRow).toUByte(),
+    )
+}
+
+internal fun shouldStartDrawerDrag(distancePx: Float, slopPx: Float): Boolean =
+    distancePx > slopPx
+
 data class AnchorRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val centerX: Float get() = (left + right) * 0.5f
     val centerY: Float get() = (top + bottom) * 0.5f
@@ -129,6 +149,7 @@ data class LauncherUiState(
     val renameTarget: RenameTarget? = null,
     val swipeUpPickerSource: AppCatalogEntry? = null,
     val draggingHomeItem: HomeItem? = null,
+    val draggingDrawerApp: AppCatalogEntry? = null,
     val swipeUpMap: Map<String, AppKey> = emptyMap(),
     val iconThemeEpoch: Int = 0,
     val iconStyleSignature: String = "",
@@ -269,6 +290,35 @@ class LauncherStateHolder(
         closeContextMenu = { closeContextMenu() },
         publishState = { st, rev -> publishState(st, revision = rev) },
         handlePersistFailure = { err -> handlePersistFailure(err) },
+        showStatus = { msg -> showStatus(msg) },
+    )
+
+    private val folderController = FolderController(
+        context = context,
+        scope = scope,
+        rustCore = rustCore,
+        stateFile = stateFile,
+        uiState = _uiState,
+        currentHomePage = { currentHomePage },
+        closeContextMenu = { closeContextMenu() },
+        launchApp = { entry -> launchApp(entry) },
+        updateSettings = { transform -> updateSettings(transform) },
+        publishState = { st, rev -> publishState(st, revision = rev) },
+        handlePersistFailure = { err -> handlePersistFailure(err) },
+        showStatus = { msg -> showStatus(msg) },
+    )
+
+    private val layoutDragController = LayoutDragController(
+        context = context,
+        scope = scope,
+        rustCore = rustCore,
+        stateFile = stateFile,
+        uiState = _uiState,
+        isLayoutLocked = { isLayoutLocked() },
+        guardUnlocked = { guardUnlocked() },
+        closeContextMenu = { closeContextMenu() },
+        publishState = { st, rev -> publishState(st, revision = rev) },
+        handlePersistFailure = { err, publishFallback -> handlePersistFailure(err, publishFallback) },
         showStatus = { msg -> showStatus(msg) },
     )
 
@@ -526,7 +576,14 @@ class LauncherStateHolder(
 
     fun setLayoutLocked(locked: Boolean) {
         if (locked) {
-            _uiState.update { it.copy(draggingHomeItem = null, editingWidgetId = null, editingStackItemId = null) }
+            _uiState.update {
+                it.copy(
+                    draggingHomeItem = null,
+                    draggingDrawerApp = null,
+                    editingWidgetId = null,
+                    editingStackItemId = null,
+                )
+            }
         }
         updateSettings { it.copy(layoutLocked = locked) }
     }
@@ -1074,8 +1131,8 @@ class LauncherStateHolder(
         launchApp(entry)
     }
 
-    fun launchApp(entry: AppCatalogEntry) {
-        appsManager.launchApp(entry.key, entry.isArchived)
+    fun launchApp(entry: AppCatalogEntry, sourceAnchor: AnchorRect? = null, sourceView: View? = null) {
+        appsManager.launchApp(entry.key, entry.isArchived, sourceAnchor, sourceView)
             .onSuccess { unarchiveRequested ->
                 if (unarchiveRequested) {
                     showStatus(context.getString(R.string.error_unarchive_started))
@@ -1099,25 +1156,11 @@ class LauncherStateHolder(
             }
     }
 
-    fun onFolderTap(folder: FolderItem, anchor: AnchorRect? = null) {
-        if ((folder.coverMode || folder.previewStyle == FolderPreviewStyle.Cover) && folder.apps.isNotEmpty()) {
-            val first = folder.apps.firstOrNull()?.let { _uiState.value.appsByKey[it.stableId] }
-            if (first != null) {
-                launchApp(first)
-                return
-            }
-        }
-        openFolder(folder, anchor)
-    }
+    fun onFolderTap(folder: FolderItem, anchor: AnchorRect? = null) =
+        folderController.onFolderTap(folder, anchor)
 
-    fun openFolder(folder: FolderItem?, anchor: AnchorRect? = null) {
-        _uiState.update {
-            it.copy(
-                openFolder = folder,
-                openFolderAnchor = if (folder != null) (anchor ?: it.openFolderAnchor) else null,
-            )
-        }
-    }
+    fun openFolder(folder: FolderItem?, anchor: AnchorRect? = null) =
+        folderController.openFolder(folder, anchor)
 
     fun openRenameAppDialog(entry: AppCatalogEntry) {
         closeContextMenu()
@@ -1147,16 +1190,8 @@ class LauncherStateHolder(
         }
     }
 
-    fun toggleFolderCoverMode(folder: FolderItem) {
-        scope.launch {
-            rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.SetFolderCoverMode(folder.id, !folder.coverMode),
-            ).onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err -> handlePersistFailure(err) }
-        }
-    }
+    fun toggleFolderCoverMode(folder: FolderItem) =
+        folderController.toggleFolderCoverMode(folder)
 
     fun updateFolderStyle(
         folderId: ULong,
@@ -1167,92 +1202,34 @@ class LauncherStateHolder(
         openColumns: UByte,
         showLabelsInOpen: Boolean?,
         sortMode: FolderSortMode,
-    ) {
-        scope.launch {
-            rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.UpdateFolderStyle(
-                    folderId = folderId,
-                    previewStyle = previewStyle,
-                    shape = shape,
-                    bgColorArgb = bgColorArgb,
-                    bgAlphaPercent = bgAlphaPercent,
-                    openColumns = openColumns,
-                    showLabelsInOpen = showLabelsInOpen,
-                    sortMode = sortMode,
-                ),
-            ).onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err -> handlePersistFailure(err) }
-        }
-    }
+    ) = folderController.updateFolderStyle(
+        folderId = folderId,
+        previewStyle = previewStyle,
+        shape = shape,
+        bgColorArgb = bgColorArgb,
+        bgAlphaPercent = bgAlphaPercent,
+        openColumns = openColumns,
+        showLabelsInOpen = showLabelsInOpen,
+        sortMode = sortMode,
+    )
 
-    fun setFolderApps(folderId: ULong, apps: List<AppKey>) {
-        scope.launch {
-            rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.SetFolderApps(folderId, apps),
-            ).onSuccess { tx ->
-                val dissolved = runCatching { PostcardCodec.decodeBool(tx.payload) }.getOrDefault(false)
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-                if (dissolved) {
-                    _uiState.update { it.copy(openFolder = null) }
-                    showStatus(context.getString(R.string.folder_dissolved_hint))
-                }
-            }.onFailure { err -> handlePersistFailure(err) }
-        }
-    }
+    fun setFolderApps(folderId: ULong, apps: List<AppKey>) =
+        folderController.setFolderApps(folderId, apps)
 
-    fun removeAppFromFolder(folder: FolderItem, entry: AppCatalogEntry) {
-        closeContextMenu()
-        scope.launch {
-            rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.RemoveAppFromFolder(folder.id, entry.key),
-            ).onSuccess { tx ->
-                val dissolved = runCatching { PostcardCodec.decodeBool(tx.payload) }.getOrDefault(false)
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-                if (dissolved) {
-                    _uiState.update { it.copy(openFolder = null) }
-                    showStatus(context.getString(R.string.folder_dissolved_hint))
-                }
-            }.onFailure { err -> handlePersistFailure(err) }
-        }
-    }
+    fun removeAppFromFolder(folder: FolderItem, entry: AppCatalogEntry) =
+        folderController.removeAppFromFolder(folder, entry)
 
-    fun extractAppFromFolderToHome(folder: FolderItem, entry: AppCatalogEntry) {
-        val maxPage = ((_uiState.value.state?.pageCount?.toInt() ?: 1) - 1).coerceAtLeast(0)
-        val safePage = currentHomePage.coerceIn(0, maxPage).toUShort()
-        scope.launch {
-            val remRes = rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.RemoveAppFromFolder(folder.id, entry.key),
-            )
-            remRes.onSuccess { tx ->
-                val dissolved = runCatching { PostcardCodec.decodeBool(tx.payload) }.getOrDefault(false)
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-                if (dissolved) _uiState.update { it.copy(openFolder = null) }
-                rustCore.mutateAndPersist(
-                    stateFile.absolutePath,
-                    CoreCommand.PlaceHomeItem(HomeItemKind.App(entry.key), GridPos(safePage, 0u, 0u)),
-                ).onSuccess { placeTx ->
-                    publishState(placeTx.snapshot.state, revision = placeTx.snapshot.revision)
-                }.onFailure { err -> handlePersistFailure(err) }
-            }.onFailure { err -> handlePersistFailure(err) }
-        }
-    }
+    fun extractAppFromFolderToHome(folder: FolderItem, entry: AppCatalogEntry) =
+        folderController.extractAppFromFolderToHome(folder, entry)
 
-    fun setDefaultFolderPreview(style: FolderPreviewStyle) = updateSettings {
-        it.copy(defaultFolderPreview = style)
-    }
+    fun setDefaultFolderPreview(style: FolderPreviewStyle) =
+        folderController.setDefaultFolderPreview(style)
 
-    fun setDefaultFolderShape(shape: FolderShape) = updateSettings {
-        it.copy(defaultFolderShape = shape)
-    }
+    fun setDefaultFolderShape(shape: FolderShape) =
+        folderController.setDefaultFolderShape(shape)
 
-    fun setDefaultFolderColumns(columns: Int) = updateSettings {
-        it.copy(defaultFolderColumns = columns.coerceIn(3, 5).toUByte())
-    }
+    fun setDefaultFolderColumns(columns: Int) =
+        folderController.setDefaultFolderColumns(columns)
 
     fun openSwipeUpPicker(entry: AppCatalogEntry) {
         closeContextMenu()
@@ -1318,17 +1295,6 @@ class LauncherStateHolder(
         }
     }
 
-    fun startDraggingHomeItem(item: HomeItem) {
-        closeContextMenu()
-        if (!guardUnlocked()) return
-        _uiState.update { it.copy(draggingHomeItem = item, editingWidgetId = null) }
-    }
-
-    fun cancelDragging() {
-        _uiState.update { it.copy(draggingHomeItem = null) }
-    }
-
-    private var layoutMutationSeq: Long = 0L
     @Volatile
     private var lastPublishedRevision: Long = -1L
     @Volatile
@@ -1340,244 +1306,24 @@ class LauncherStateHolder(
         currentHomePage = page.coerceAtLeast(0)
     }
 
-    private fun rectsOverlap(a: GridPos, b: GridPos): Boolean {
-        if (a.page != b.page) return false
-        val ax2 = a.col.toInt() + a.spanX.toInt()
-        val ay2 = a.row.toInt() + a.spanY.toInt()
-        val bx2 = b.col.toInt() + b.spanX.toInt()
-        val by2 = b.row.toInt() + b.spanY.toInt()
-        return a.col.toInt() < bx2 && ax2 > b.col.toInt() && a.row.toInt() < by2 && ay2 > b.row.toInt()
-    }
+    fun startDraggingHomeItem(item: HomeItem) = layoutDragController.startDraggingHomeItem(item)
 
-    private fun hasCollision(items: List<HomeItem>, candidate: GridPos, ignoreId: ULong): Boolean =
-        items.any { it.id != ignoreId && rectsOverlap(it.pos, candidate) }
+    fun startDraggingDrawerApp(entry: AppCatalogEntry) = layoutDragController.startDraggingDrawerApp(entry)
 
-    private fun findNearestFreeSlotOptimistic(
-        items: List<HomeItem>,
-        grid: GridConfig,
-        preferred: GridPos,
-        ignoreId: ULong,
-    ): GridPos {
-        if (!hasCollision(items, preferred, ignoreId)) return preferred
-        val maxCol = (grid.columns.toInt() - preferred.spanX.toInt()).coerceAtLeast(0)
-        val maxRow = (grid.rows.toInt() - preferred.spanY.toInt()).coerceAtLeast(0)
-        var bestDist = Int.MAX_VALUE
-        var bestPos: GridPos? = null
-        for (r in 0..maxRow) {
-            for (c in 0..maxCol) {
-                val cand = preferred.copy(col = c.toUByte(), row = r.toUByte())
-                if (!hasCollision(items, cand, ignoreId)) {
-                    val dc = c - preferred.col.toInt()
-                    val dr = r - preferred.row.toInt()
-                    val dist = dc * dc + dr * dr
-                    if (dist < bestDist) {
-                        bestDist = dist
-                        bestPos = cand
-                    }
-                }
-            }
-        }
-        if (bestPos != null) return bestPos
-        val maxExistingPage = items.maxOfOrNull { it.pos.page.toInt() } ?: 0
-        for (page in 0..(maxExistingPage + 1)) {
-            if (page == preferred.page.toInt()) continue
-            for (r in 0..maxRow) {
-                for (c in 0..maxCol) {
-                    val cand = preferred.copy(page = page.toUShort(), col = c.toUByte(), row = r.toUByte())
-                    if (!hasCollision(items, cand, ignoreId)) return cand
-                }
-            }
-        }
-        return preferred.copy(page = (maxExistingPage + 2).toUShort(), col = 0u, row = 0u)
-    }
+    fun dropDraggingDrawerAppOnCell(targetPos: GridPos) = layoutDragController.dropDraggingDrawerAppOnCell(targetPos)
 
-    fun dropDraggingItemOnCell(targetPos: GridPos) {
-        if (isLayoutLocked()) {
-            _uiState.update { it.copy(draggingHomeItem = null) }
-            showStatus(context.getString(R.string.layout_locked_hint))
-            return
-        }
-        val dragging = _uiState.value.draggingHomeItem ?: return
-        val currentState = _uiState.value.state ?: return
+    fun cancelDragging() = layoutDragController.cancelDragging()
 
-        val clampedCol = targetPos.col.toInt()
-            .coerceIn(0, (currentState.grid.columns.toInt() - dragging.pos.spanX.toInt()).coerceAtLeast(0))
-            .toUByte()
-        val clampedRow = targetPos.row.toInt()
-            .coerceIn(0, (currentState.grid.rows.toInt() - dragging.pos.spanY.toInt()).coerceAtLeast(0))
-            .toUByte()
-        val resolvedTarget = dragging.pos.copy(
-            page = targetPos.page,
-            col = clampedCol,
-            row = clampedRow,
-        )
+    fun dropDraggingItemOnCell(targetPos: GridPos) = layoutDragController.dropDraggingItemOnCell(targetPos)
 
-        val occupant = currentState.homeItems.firstOrNull {
-            it.id != dragging.id &&
-                it.pos.page == targetPos.page &&
-                it.pos.col == targetPos.col &&
-                it.pos.row == targetPos.row
-        }
-        val canFolderize = occupant != null &&
-            dragging.kind is HomeItemKind.App &&
-            (occupant.kind is HomeItemKind.App || occupant.kind is HomeItemKind.Folder)
+    fun addAppToHome(entry: AppCatalogEntry, page: Int = currentHomePage) =
+        layoutDragController.addAppToHome(entry, page)
 
-        // Aynı hücreye bırakıldıysa gereksiz I/O ve yeniden çizim yapma.
-        if (!canFolderize && resolvedTarget == dragging.pos) {
-            _uiState.update { it.copy(draggingHomeItem = null) }
-            return
-        }
+    fun removeHomeItem(item: HomeItem) = layoutDragController.removeHomeItem(item)
 
-        // Aynı karede iyimser güncelleme: eski konumda 1 kare bile parlama olmaz!
-        val dragKind = dragging.kind
-        val optimisticItems: List<HomeItem> = if (occupant != null && dragKind is HomeItemKind.App && canFolderize) {
-            val dragKey = dragKind.key
-            currentState.homeItems.mapNotNull { item ->
-                when (item.id) {
-                    dragging.id -> null
-                    occupant.id -> {
-                        val occKind = item.kind
-                        if (occKind is HomeItemKind.Folder && dragKey !in occKind.folder.apps) {
-                            item.copy(kind = HomeItemKind.Folder(occKind.folder.copy(apps = occKind.folder.apps + dragKey)))
-                        } else {
-                            item
-                        }
-                    }
-                    else -> item
-                }
-            }
-        } else {
-            val isUnitDrag = resolvedTarget.spanX.toInt() == 1 && resolvedTarget.spanY.toInt() == 1 &&
-                dragging.pos.spanX.toInt() == 1 && dragging.pos.spanY.toInt() == 1
-            val swapTarget = if (isUnitDrag) {
-                currentState.homeItems.firstOrNull {
-                    it.id != dragging.id &&
-                        it.pos.spanX.toInt() == 1 &&
-                        it.pos.spanY.toInt() == 1 &&
-                        rectsOverlap(it.pos, resolvedTarget)
-                }
-            } else {
-                null
-            }
-            if (swapTarget != null) {
-                currentState.homeItems.map { item ->
-                    when (item.id) {
-                        dragging.id -> item.copy(pos = resolvedTarget)
-                        swapTarget.id -> item.copy(pos = dragging.pos)
-                        else -> item
-                    }
-                }
-            } else {
-                val finalPos = findNearestFreeSlotOptimistic(
-                    items = currentState.homeItems,
-                    grid = currentState.grid,
-                    preferred = resolvedTarget,
-                    ignoreId = dragging.id,
-                )
-                currentState.homeItems.map { item ->
-                    if (item.id == dragging.id) item.copy(pos = finalPos) else item
-                }
-            }
-        }
+    fun pinAppToDock(entry: AppCatalogEntry) = layoutDragController.pinAppToDock(entry)
 
-        val optimisticState = currentState.copy(homeItems = optimisticItems)
-        _uiState.update { it.copy(draggingHomeItem = null, state = optimisticState) }
-
-        val seq = ++layoutMutationSeq
-        val defaultTitle = context.getString(R.string.folder_default_title)
-        scope.launch {
-            val cmd = if (canFolderize) {
-                CoreCommand.CreateFolderFromPair(
-                    firstId = checkNotNull(occupant).id,
-                    secondId = dragging.id,
-                    title = defaultTitle,
-                )
-            } else {
-                CoreCommand.MoveHomeItem(dragging.id, resolvedTarget)
-            }
-            val txRes = rustCore.mutateAndPersist(stateFile.absolutePath, cmd)
-            if (seq == layoutMutationSeq) {
-                txRes.onSuccess { tx ->
-                    publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-                }.onFailure { err ->
-                    if (err is PersistStateException && err.snapshot != null) {
-                        publishState(err.snapshot.state, revision = err.snapshot.revision)
-                    } else {
-                        rustCore.getStateSnapshot().onSuccess { snap ->
-                            publishState(snap.state, revision = snap.revision)
-                        }
-                    }
-                    handlePersistFailure(err, publishFallback = false)
-                }
-            }
-        }
-    }
-
-    fun addAppToHome(entry: AppCatalogEntry, page: Int = currentHomePage) {
-        closeContextMenu()
-        val maxPage = ((_uiState.value.state?.pageCount?.toInt() ?: 1) - 1).coerceAtLeast(0)
-        val safePage = page.coerceIn(0, maxPage).toUShort()
-        scope.launch {
-            val res = rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.PlaceHomeItem(HomeItemKind.App(entry.key), GridPos(safePage, 0u, 0u)),
-            )
-            res.onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-                _uiState.update { it.copy(drawerOpen = false) }
-            }.onFailure { err ->
-                handlePersistFailure(err)
-            }
-        }
-    }
-
-    fun removeHomeItem(item: HomeItem) {
-        closeContextMenu()
-        if (!guardUnlocked()) return
-        scope.launch {
-            val res = rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.RemoveHomeItem(item.id),
-            )
-            res.onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err ->
-                handlePersistFailure(err)
-            }
-        }
-    }
-
-    fun pinAppToDock(entry: AppCatalogEntry) {
-        closeContextMenu()
-        val dock = _uiState.value.state?.dockItems ?: return
-        val slot = dock.indexOfFirst { it == null }.takeIf { it >= 0 } ?: 0
-        scope.launch {
-            val res = rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.SetDockItem(slot.toUByte(), DockItem.App(entry.key)),
-            )
-            res.onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err ->
-                handlePersistFailure(err)
-            }
-        }
-    }
-
-    fun unpinDockSlot(slot: Int) {
-        closeContextMenu()
-        scope.launch {
-            val res = rustCore.mutateAndPersist(
-                stateFile.absolutePath,
-                CoreCommand.SetDockItem(slot.toUByte(), null),
-            )
-            res.onSuccess { tx ->
-                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
-            }.onFailure { err ->
-                handlePersistFailure(err)
-            }
-        }
-    }
+    fun unpinDockSlot(slot: Int) = layoutDragController.unpinDockSlot(slot)
 
     fun toggleAppHidden(entry: AppCatalogEntry) {
         closeContextMenu()
@@ -1610,9 +1356,13 @@ class LauncherStateHolder(
         appsManager.openAppInfo(entry.key)
     }
 
+    fun canUninstall(entry: AppCatalogEntry): Boolean = appsManager.canUninstall(entry.key)
+
     fun uninstallApp(entry: AppCatalogEntry) {
         closeContextMenu()
-        appsManager.requestUninstall(entry.key)
+        appsManager.requestUninstall(entry.key).onFailure { err ->
+            showStatus(context.getString(R.string.error_generic, err.message ?: ""))
+        }
     }
 
     fun clearStatusMessage() {

@@ -103,7 +103,7 @@ if [[ -x "${AAPT2}" ]]; then
   echo "--- Manifest Izin Allowlist Kontrolu ---"
   PERMS="$("${AAPT2}" dump permissions "${APK}")"
   echo "${PERMS}"
-  BAD_PERMS="$(echo "${PERMS}" | grep "^uses-permission:" | grep -vE "android[.]permission[.](EXPAND_STATUS_BAR|ACCESS_HIDDEN_PROFILES|SET_WALLPAPER)|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)"
+  BAD_PERMS="$(echo "${PERMS}" | grep "^uses-permission:" | grep -vE "android[.]permission[.](EXPAND_STATUS_BAR|ACCESS_HIDDEN_PROFILES|SET_WALLPAPER|REQUEST_DELETE_PACKAGES)|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)"
   if [[ -n "${BAD_PERMS}" ]]; then
     echo "HATA: Allowlist disi izin tespit edildi:" >&2
     echo "${BAD_PERMS}" >&2
