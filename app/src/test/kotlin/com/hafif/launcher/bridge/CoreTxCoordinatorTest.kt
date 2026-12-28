@@ -88,7 +88,7 @@ class CoreTxCoordinatorTest {
                         val packet = ByteArrayOutputStream()
                         packet.write("HLCB".encodeToByteArray())
                         writeU16Le(packet, 2u)
-                        writeU32Le(packet, 3u)
+                        writeU32Le(packet, 4u)
                         writeU32Le(packet, 1u)
                         writeU32Le(packet, payloadBytes.size.toUInt())
                         writeU32Le(packet, crc)
@@ -138,19 +138,19 @@ class CoreTxCoordinatorTest {
 
         fun encodeMinimalState(): ByteArray {
             val out = ByteArrayOutputStream()
-            writeVarint(out, 3UL) // schemaVersion
+            writeVarint(out, 4UL) // schemaVersion
             // GridConfig(4, 5, 4)
             out.write(4)
             out.write(5)
             out.write(4)
-            // LauncherSettings (16 fields)
+            // LauncherSettings (v3 + v4 fields)
             writeVarint(out, 0UL) // themeMode
             out.write(1) // useDynamicColor
             writeVarint(out, 0UL) // iconShape
-            out.write(100) // iconScalePercent
+            out.write(88) // iconScalePercent
             out.write(1) // showHomeLabels
             out.write(1) // showDrawerLabels
-            out.write(0) // themedIcons
+            out.write(1) // themedIcons
             out.write(1) // blurEnabled
             out.write(0) // searchBarBottom
             out.write(0) // iconPackPackage = None
@@ -160,6 +160,28 @@ class CoreTxCoordinatorTest {
             writeVarint(out, 0UL) // defaultFolderPreview
             writeVarint(out, 0UL) // defaultFolderShape
             out.write(4) // defaultFolderColumns
+            writeVarint(out, 0UL) // workspaceMode = Drawer
+            writeVarint(out, 0UL) // accentPalette = Blue
+            writeVarint(out, 0UL) // themedIconColor = Auto
+            out.write(0) // themedOverPack
+            writeVarint(out, 0UL) // uiDensityScale = Compact
+            writeVarint(out, 0UL) // dockStyle = Glass
+            out.write(55) // dockAlphaPercent
+            out.write(6) // dockBottomOffsetDp
+            writeVarint(out, 1UL) // animationPreset = Fluid
+            out.write(100) // animationSpeedPercent
+            out.write(1) // adaptiveNormalizeIcons
+            out.write(0) // hideAllLabels
+            out.write(0) // showFolderChromeInOpen
+            out.write(1) // splitSwipeDownEnabled
+            out.write(1) // atAGlanceEnabled
+            writeVarint(out, 4UL) // atAGlanceSlots.len
+            writeVarint(out, 0UL) // Date
+            writeVarint(out, 1UL) // Battery
+            writeVarint(out, 2UL) // NextAlarm
+            writeVarint(out, 3UL) // Flashlight
+            writeString(out, "") // appLocale
+            out.write(0) // wallpaperDimPercent
             // apps
             writeVarint(out, apps.size.toULong())
             for (app in apps) {

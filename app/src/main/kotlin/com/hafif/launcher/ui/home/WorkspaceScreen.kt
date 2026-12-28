@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.GridPos
 import com.hafif.launcher.bridge.HomeItemKind
+import com.hafif.launcher.bridge.WorkspaceMode
 import com.hafif.launcher.cache.IconCache
 import com.hafif.launcher.platform.GestureAction
 import com.hafif.launcher.platform.LauncherAppsManager
@@ -187,6 +188,7 @@ fun WorkspaceScreen(
 
     val currentSwipeUp by rememberUpdatedState(uiState.swipeUpAction)
     val currentSwipeDown by rememberUpdatedState(uiState.swipeDownAction)
+    val currentWorkspaceMode by rememberUpdatedState(launcherState.settings.workspaceMode)
     val currentDraggingGlobal by rememberUpdatedState(isDraggingAny)
     val pullMod = Modifier.pointerInput(Unit) {
         val velocityTracker = VelocityTracker()
@@ -212,7 +214,7 @@ fun WorkspaceScreen(
                 totalDy += dragAmount
                 totalDx += (change.position.x - change.previousPosition.x)
                 velocityTracker.addPosition(change.uptimeMillis, change.position)
-                if (!pullingDrawer && totalDy < -10f && currentSwipeUp == GestureAction.Drawer) {
+                if (!pullingDrawer && totalDy < -10f && currentSwipeUp == GestureAction.Drawer && currentWorkspaceMode == WorkspaceMode.Drawer) {
                     pullingDrawer = true
                 }
                 if (pullingDrawer) {
@@ -329,6 +331,8 @@ fun WorkspaceScreen(
                         } else if (uiState.showAtAGlance) {
                             AtAGlanceBar(
                                 torchController = torchController,
+                                slots = uiState.atAGlanceSlots,
+                                onOpenSearch = { stateHolder.setSearchOpen(true) },
                                 modifier = Modifier.graphicsLayer {
                                     alpha = if (isDraggingAny || editingWidget != null) 0f else 1f
                                 },
@@ -493,6 +497,7 @@ fun WorkspaceScreen(
                                 iconCache = iconCache,
                                 appsManager = appsManager,
                                 widgetHost = widgetHost,
+                                torchController = torchController,
                                 onAppClick = { entry, anchor, view ->
                                     stateHolder.launchApp(entry, anchor, view)
                                 },
@@ -508,6 +513,7 @@ fun WorkspaceScreen(
                                     stateHolder.openContextMenu(ContextMenuTarget.FolderFromHome(item, folder, anchor))
                                 },
                                 onWidgetLongClick = { item -> stateHolder.setEditingWidgetId(item.id) },
+                                onBuiltinWidgetEdit = { item -> stateHolder.setEditingBuiltinWidgetItemId(item.id) },
                                 onEditStack = { id -> stateHolder.setEditingStackItemId(id) },
                                 onUpdateStackSlots = { itemId, oldW, newW, active ->
                                     stateHolder.updateWidgetStack(itemId, oldW, newW, active)
@@ -629,6 +635,47 @@ fun WorkspaceScreen(
                 isCurrentEmpty = isCurrentEmpty,
                 isCurrentDefault = currentPage == defaultPage,
                 stateHolder = stateHolder,
+            )
+        }
+
+        if (uiState.pageManagerOpen) {
+            PageManagerSheet(
+                launcherState = launcherState,
+                onAddPage = stateHolder::addEmptyPage,
+                onSetDefault = stateHolder::setDefaultPage,
+                onReorder = stateHolder::reorderPages,
+                onDeleteEmpty = stateHolder::deleteEmptyPage,
+                onDeleteWithRelocate = { page, target -> stateHolder.deletePageWithRelocate(page, target) },
+                onDismiss = { stateHolder.setPageManagerOpen(false) },
+            )
+        }
+
+        val editingBuiltinItem = uiState.editingBuiltinWidgetItemId?.let { id ->
+            launcherState.homeItems.firstOrNull { it.id == id && it.kind is HomeItemKind.BuiltinWidget }
+        }
+        val editingBuiltin = (editingBuiltinItem?.kind as? HomeItemKind.BuiltinWidget)?.widget
+        if (editingBuiltinItem != null && editingBuiltin != null) {
+            BuiltinWidgetEditDialog(
+                widget = editingBuiltin,
+                onSave = { style, label, note, targetEpochMs ->
+                    stateHolder.updateBuiltinWidget(
+                        homeItemId = editingBuiltinItem.id,
+                        kind = editingBuiltin.kind,
+                        style = style,
+                        label = label,
+                        note = note,
+                        targetEpochMs = targetEpochMs,
+                    )
+                },
+                onRemove = {
+                    stateHolder.setEditingBuiltinWidgetItemId(null)
+                    stateHolder.removeWidgetItem(editingBuiltinItem)
+                },
+                onMove = {
+                    stateHolder.setEditingBuiltinWidgetItemId(null)
+                    stateHolder.startDraggingHomeItem(editingBuiltinItem)
+                },
+                onDismiss = { stateHolder.setEditingBuiltinWidgetItemId(null) },
             )
         }
 

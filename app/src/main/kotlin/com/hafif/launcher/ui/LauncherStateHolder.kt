@@ -15,7 +15,12 @@ import android.view.View
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.AppCatalogEntry
 import com.hafif.launcher.bridge.AppKey
+import com.hafif.launcher.bridge.AtAGlanceSlot
+import com.hafif.launcher.bridge.BuiltinWidgetItem
+import com.hafif.launcher.bridge.BuiltinWidgetKind
+import com.hafif.launcher.bridge.BuiltinWidgetStyle
 import com.hafif.launcher.bridge.CoreCommand
+import com.hafif.launcher.bridge.DEFAULT_AT_A_GLANCE_SLOTS
 import com.hafif.launcher.bridge.DockItem
 import com.hafif.launcher.bridge.FolderItem
 import com.hafif.launcher.bridge.FolderPreviewStyle
@@ -37,6 +42,7 @@ import com.hafif.launcher.bridge.SettingsSearchResponse
 import com.hafif.launcher.bridge.ShortcutRef
 import com.hafif.launcher.bridge.ThemeMode
 import com.hafif.launcher.bridge.WidgetSlot
+import com.hafif.launcher.bridge.WorkspaceMode
 import com.hafif.launcher.cache.IconCache
 import com.hafif.launcher.cache.IconRenderConfig
 import com.hafif.launcher.platform.AccentPalette
@@ -61,6 +67,8 @@ import com.hafif.launcher.platform.TorchController
 import com.hafif.launcher.platform.UiDensityScale
 import com.hafif.launcher.platform.UiPreferences
 import com.hafif.launcher.platform.restartLauncher
+import com.hafif.launcher.platform.toCore
+import com.hafif.launcher.platform.toPlatform
 import com.hafif.launcher.platform.WidgetProviderOption
 import com.hafif.launcher.ui.theme.themedIconColors
 import java.io.File
@@ -135,11 +143,14 @@ data class LauncherUiState(
     val settingsOpen: Boolean = false,
     val settingsInitialRoute: SettingsRouteId? = null,
     val workspaceMenuOpen: Boolean = false,
+    val pageManagerOpen: Boolean = false,
     val widgetPickerOpen: Boolean = false,
     val installedWidgets: List<WidgetProviderOption> = emptyList(),
     val editingWidgetId: ULong? = null,
+    val editingBuiltinWidgetItemId: ULong? = null,
     val editingStackItemId: ULong? = null,
     val stackTargetHomeItemId: ULong? = null,
+    val atAGlanceSlots: List<AtAGlanceSlot> = DEFAULT_AT_A_GLANCE_SLOTS,
     val searchQuery: String = "",
     val searchResponse: SearchResponse = SearchResponse(emptyList(), null),
     val drawerSearchQuery: String = "",
@@ -463,6 +474,8 @@ class LauncherStateHolder(
         val refreshedFolder = _uiState.value.openFolder?.let { current ->
             findFolderById(state, current.id)
         }
+        val coreSettings = state.settings
+        uiPrefs.appLocaleCache = coreSettings.appLocale
 
         _uiState.update {
             it.copy(
@@ -475,6 +488,22 @@ class LauncherStateHolder(
                 hiddenCount = hiddenCount,
                 swipeUpMap = swipeMap,
                 openFolder = refreshedFolder,
+                showAtAGlance = coreSettings.atAGlanceEnabled,
+                atAGlanceSlots = coreSettings.atAGlanceSlots,
+                accentPalette = coreSettings.accentPalette.toPlatform(),
+                themedIconColor = coreSettings.themedIconColor.toPlatform(),
+                themedOverPack = coreSettings.themedOverPack,
+                uiDensityScale = coreSettings.uiDensityScale.toPlatform(),
+                dockStyle = coreSettings.dockStyle.toPlatform(),
+                dockAlphaPercent = coreSettings.dockAlphaPercent.toInt(),
+                dockBottomOffsetDp = coreSettings.dockBottomOffsetDp.toInt(),
+                animationPreset = coreSettings.animationPreset.toPlatform(),
+                animationSpeedPercent = coreSettings.animationSpeedPercent.toInt(),
+                adaptiveNormalizeIcons = coreSettings.adaptiveNormalizeIcons,
+                hideAllLabels = coreSettings.hideAllLabels,
+                showFolderChromeInOpen = coreSettings.showFolderChromeInOpen,
+                splitSwipeDownEnabled = coreSettings.splitSwipeDownEnabled,
+                wallpaperDimPercent = coreSettings.wallpaperDimPercent.toInt(),
             )
         }
     }
@@ -488,7 +517,9 @@ class LauncherStateHolder(
                 settingsOpen = false,
                 settingsInitialRoute = null,
                 workspaceMenuOpen = false,
+                pageManagerOpen = false,
                 widgetPickerOpen = false,
+                editingBuiltinWidgetItemId = null,
                 renameTarget = null,
                 swipeUpPickerSource = null,
                 openFolder = null,
@@ -538,6 +569,9 @@ class LauncherStateHolder(
     }
 
     fun setDrawerOpen(open: Boolean) {
+        if (open && _uiState.value.state?.settings?.workspaceMode == WorkspaceMode.HomeOnly) {
+            return
+        }
         _uiState.update {
             it.copy(
                 drawerOpen = open,
@@ -584,6 +618,152 @@ class LauncherStateHolder(
 
     fun setWorkspaceMenuOpen(open: Boolean) {
         _uiState.update { it.copy(workspaceMenuOpen = open) }
+    }
+
+    fun setPageManagerOpen(open: Boolean) {
+        _uiState.update {
+            it.copy(
+                pageManagerOpen = open,
+                workspaceMenuOpen = if (open) false else it.workspaceMenuOpen,
+            )
+        }
+    }
+
+    fun setEditingBuiltinWidgetItemId(id: ULong?) {
+        _uiState.update { it.copy(editingBuiltinWidgetItemId = id) }
+    }
+
+    fun setWorkspaceMode(mode: WorkspaceMode) {
+        scope.launch {
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.SetWorkspaceMode(mode),
+            ).onSuccess { tx ->
+                val placed = runCatching { PostcardCodec.decodeUShort(tx.payload).toInt() }.getOrDefault(0)
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
+                if (mode == WorkspaceMode.HomeOnly) {
+                    _uiState.update { it.copy(drawerOpen = false) }
+                    showStatus(context.getString(R.string.workspace_mode_placed_count, placed))
+                } else {
+                    showStatus(context.getString(R.string.workspace_mode_drawer_restored))
+                }
+            }.onFailure { err ->
+                handlePersistFailure(err)
+            }
+        }
+    }
+
+    fun setAtAGlanceConfig(enabled: Boolean, slots: List<AtAGlanceSlot>) {
+        val clean = slots.distinct().take(5)
+        uiPrefs.showAtAGlance = enabled
+        _uiState.update { it.copy(showAtAGlance = enabled, atAGlanceSlots = clean) }
+        scope.launch {
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.SetAtAGlanceConfig(enabled, clean),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
+            }.onFailure { err ->
+                handlePersistFailure(err)
+            }
+        }
+    }
+
+    fun placeBuiltinWidget(kind: BuiltinWidgetKind, style: BuiltinWidgetStyle) {
+        closeWidgetPicker()
+        val maxPage = ((_uiState.value.state?.pageCount?.toInt() ?: 1) - 1).coerceAtLeast(0)
+        val safePage = currentHomePage.coerceIn(0, maxPage).toUShort()
+        val (spanX, spanY) = when (kind) {
+            BuiltinWidgetKind.QuickNote -> 2u.toUByte() to 2u.toUByte()
+            BuiltinWidgetKind.Clock, BuiltinWidgetKind.Countdown -> 2u.toUByte() to 1u.toUByte()
+            BuiltinWidgetKind.Calendar, BuiltinWidgetKind.Battery, BuiltinWidgetKind.FlashlightTile -> 2u.toUByte() to 1u.toUByte()
+        }
+        val defaultTarget = if (kind == BuiltinWidgetKind.Countdown) {
+            System.currentTimeMillis() + 7L * 86_400_000L
+        } else {
+            null
+        }
+        val item = BuiltinWidgetItem(
+            id = 0UL,
+            kind = kind,
+            style = style,
+            label = "",
+            note = "",
+            targetEpochMs = defaultTarget,
+        )
+        scope.launch {
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.PlaceBuiltinWidget(item, GridPos(safePage, 0u, 0u, spanX, spanY)),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
+            }.onFailure { err ->
+                handlePersistFailure(err)
+            }
+        }
+    }
+
+    fun updateBuiltinWidget(
+        homeItemId: ULong,
+        kind: BuiltinWidgetKind,
+        style: BuiltinWidgetStyle,
+        label: String,
+        note: String,
+        targetEpochMs: Long?,
+    ) {
+        setEditingBuiltinWidgetItemId(null)
+        scope.launch {
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.UpdateBuiltinWidget(homeItemId, kind, style, label, note, targetEpochMs),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
+            }.onFailure { err ->
+                handlePersistFailure(err)
+            }
+        }
+    }
+
+    fun reorderPages(order: List<Int>) {
+        scope.launch {
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.ReorderPages(order.map { it.toUShort() }),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
+            }.onFailure { err ->
+                handlePersistFailure(err)
+            }
+        }
+    }
+
+    fun deletePageWithRelocate(page: Int, targetPage: Int?) {
+        scope.launch {
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.DeletePageWithRelocate(page.toUShort(), targetPage?.toUShort()),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
+                showStatus(context.getString(R.string.page_deleted_ok))
+            }.onFailure { err ->
+                handlePersistFailure(err)
+            }
+        }
+    }
+
+    fun setAppLocale(tag: String, onPersisted: (() -> Unit)? = null) {
+        scope.launch {
+            rustCore.mutateAndPersist(
+                stateFile.absolutePath,
+                CoreCommand.SetAppLocale(tag),
+            ).onSuccess { tx ->
+                publishState(tx.snapshot.state, revision = tx.snapshot.revision)
+                onPersisted?.invoke()
+                showStatus(context.getString(R.string.lang_applied_restart_hint))
+            }.onFailure { err ->
+                handlePersistFailure(err)
+            }
+        }
     }
 
     fun updateWorkspaceCellSizeDp(cellWidthDp: Float, cellHeightDp: Float) {
@@ -899,8 +1079,7 @@ class LauncherStateHolder(
     }
 
     fun setShowAtAGlance(enabled: Boolean) {
-        uiPrefs.showAtAGlance = enabled
-        _uiState.update { it.copy(showAtAGlance = enabled) }
+        setAtAGlanceConfig(enabled, _uiState.value.atAGlanceSlots)
     }
 
     fun setDoubleTapAction(action: GestureAction) {
@@ -926,6 +1105,7 @@ class LauncherStateHolder(
     fun setSplitSwipeDownEnabled(enabled: Boolean) {
         uiPrefs.splitSwipeDownEnabled = enabled
         _uiState.update { it.copy(splitSwipeDownEnabled = enabled) }
+        updateSettings { it.copy(splitSwipeDownEnabled = enabled) }
     }
 
     fun setSwipeDownLeftAction(action: GestureAction) {
@@ -968,43 +1148,51 @@ class LauncherStateHolder(
         val safe = percent.coerceIn(0, 100)
         uiPrefs.dockAlphaPercent = safe
         _uiState.update { it.copy(dockAlphaPercent = safe) }
+        updateSettings { it.copy(dockAlphaPercent = safe.toUByte()) }
     }
 
     fun setDockBottomOffsetDp(offsetDp: Int) {
         val safe = offsetDp.coerceIn(0, 32)
         uiPrefs.dockBottomOffsetDp = safe
         _uiState.update { it.copy(dockBottomOffsetDp = safe) }
+        updateSettings { it.copy(dockBottomOffsetDp = safe.toUByte()) }
     }
 
     fun setUiDensityScale(scale: UiDensityScale) {
         uiPrefs.uiDensityScale = scale
         _uiState.update { it.copy(uiDensityScale = scale) }
+        updateSettings { it.copy(uiDensityScale = scale.toCore()) }
     }
 
     fun setShowFolderChromeInOpen(show: Boolean) {
         uiPrefs.showFolderChromeInOpen = show
         _uiState.update { it.copy(showFolderChromeInOpen = show) }
+        updateSettings { it.copy(showFolderChromeInOpen = show) }
     }
 
     fun setHideAllLabels(hide: Boolean) {
         uiPrefs.hideAllLabels = hide
         _uiState.update { it.copy(hideAllLabels = hide) }
+        updateSettings { it.copy(hideAllLabels = hide) }
     }
 
     fun setAnimationPreset(preset: AnimationPreset) {
         uiPrefs.animationPreset = preset
         _uiState.update { it.copy(animationPreset = preset) }
+        updateSettings { it.copy(animationPreset = preset.toCore()) }
     }
 
     fun setAnimationSpeedPercent(percent: Int) {
         val safe = percent.coerceIn(50, 150)
         uiPrefs.animationSpeedPercent = safe
         _uiState.update { it.copy(animationSpeedPercent = safe) }
+        updateSettings { it.copy(animationSpeedPercent = safe.toUByte()) }
     }
 
     fun setAdaptiveNormalizeIcons(enabled: Boolean) {
         uiPrefs.adaptiveNormalizeIcons = enabled
         _uiState.update { it.copy(adaptiveNormalizeIcons = enabled) }
+        updateSettings { it.copy(adaptiveNormalizeIcons = enabled) }
         refreshIconStyleOnly(adaptiveNormalize = enabled)
     }
 
@@ -1100,6 +1288,7 @@ class LauncherStateHolder(
     fun setDockStyle(style: DockStyle) {
         uiPrefs.dockStyle = style
         _uiState.update { it.copy(dockStyle = style) }
+        updateSettings { it.copy(dockStyle = style.toCore()) }
     }
 
     fun setShowHomeSearchBar(show: Boolean) {
@@ -1111,23 +1300,27 @@ class LauncherStateHolder(
         val safe = percent.coerceIn(0, 60)
         uiPrefs.wallpaperDimPercent = safe
         _uiState.update { it.copy(wallpaperDimPercent = safe) }
+        updateSettings { it.copy(wallpaperDimPercent = safe.toUByte()) }
     }
 
     fun setAccentPalette(palette: AccentPalette) {
         uiPrefs.accentPalette = palette
         _uiState.update { it.copy(accentPalette = palette) }
+        updateSettings { it.copy(accentPalette = palette.toCore()) }
         refreshIconStyleOnly(palette = palette)
     }
 
     fun setThemedIconColor(color: ThemedIconColor) {
         uiPrefs.themedIconColor = color
         _uiState.update { it.copy(themedIconColor = color) }
+        updateSettings { it.copy(themedIconColor = color.toCore()) }
         refreshIconStyleOnly(themedColor = color)
     }
 
     fun setThemedOverPack(enabled: Boolean) {
         uiPrefs.themedOverPack = enabled
         _uiState.update { it.copy(themedOverPack = enabled) }
+        updateSettings { it.copy(themedOverPack = enabled) }
         refreshIconStyleOnly(themedOverPack = enabled)
     }
 

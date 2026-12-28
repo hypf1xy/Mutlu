@@ -11,17 +11,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.LauncherState
+import com.hafif.launcher.bridge.WorkspaceMode
 import com.hafif.launcher.platform.AnimationPreset
 import com.hafif.launcher.platform.DockStyle
 import com.hafif.launcher.platform.PageTransitionEffect
 import com.hafif.launcher.platform.UiDensityScale
 import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.LauncherUiState
+import com.hafif.launcher.ui.home.PageManagerSheet
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -43,10 +49,37 @@ internal fun HomeSettingsPage(
     val defaultPage = launcherState.defaultPage.toInt().coerceIn(0, pageCount - 1)
     val occupiedPages = launcherState.homeItems.map { it.pos.page.toInt() }.toSet()
     val emptyPages = (0 until pageCount).filter { it !in occupiedPages }
+    var showPageManager by remember { mutableStateOf(false) }
 
     SettingsPageScaffold(stringResource(R.string.settings_home), onBack) {
         HomeDockLivePreview(settings = settings, uiState = uiState)
         SettingsGroupCard {
+            HighlightableTarget("home.workspace_mode", highlightedId, highlightNonce) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.workspace_mode_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            WorkspaceMode.Drawer to R.string.workspace_mode_drawer,
+                            WorkspaceMode.HomeOnly to R.string.workspace_mode_home_only,
+                        ).forEach { (mode, resId) ->
+                            FilterChip(
+                                selected = settings.workspaceMode == mode,
+                                onClick = { stateHolder.setWorkspaceMode(mode) },
+                                label = { Text(stringResource(resId)) },
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.workspace_mode_home_only_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Text(
                 text = stringResource(R.string.pref_density_scale),
                 style = MaterialTheme.typography.titleSmall,
@@ -150,6 +183,9 @@ internal fun HomeSettingsPage(
                                 label = { Text(stringResource(R.string.pref_page_number, p + 1)) },
                             )
                         }
+                    }
+                    OutlinedButton(onClick = { showPageManager = true }) {
+                        Text(stringResource(R.string.menu_manage_pages))
                     }
                     OutlinedButton(onClick = stateHolder::addEmptyPage) {
                         Text(stringResource(R.string.pref_add_empty_page))
@@ -308,12 +344,24 @@ internal fun HomeSettingsPage(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             HighlightableTarget("home.at_a_glance", highlightedId, highlightNonce) {
-                SwitchPref(
-                    label = stringResource(R.string.pref_at_a_glance),
-                    checked = uiState.showAtAGlance,
-                    onCheckedChange = stateHolder::setShowAtAGlance,
+                AtAGlanceSettingsSection(
+                    enabled = uiState.showAtAGlance,
+                    slots = uiState.atAGlanceSlots,
+                    onUpdate = stateHolder::setAtAGlanceConfig,
                 )
             }
         }
+    }
+
+    if (showPageManager) {
+        PageManagerSheet(
+            launcherState = launcherState,
+            onAddPage = stateHolder::addEmptyPage,
+            onSetDefault = stateHolder::setDefaultPage,
+            onReorder = stateHolder::reorderPages,
+            onDeleteEmpty = stateHolder::deleteEmptyPage,
+            onDeleteWithRelocate = { page, target -> stateHolder.deletePageWithRelocate(page, target) },
+            onDismiss = { showPageManager = false },
+        )
     }
 }

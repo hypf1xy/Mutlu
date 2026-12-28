@@ -71,6 +71,7 @@ import com.hafif.launcher.bridge.WidgetSlot
 import com.hafif.launcher.cache.IconCache
 import com.hafif.launcher.platform.LauncherAppsManager
 import com.hafif.launcher.platform.LauncherWidgetHost
+import com.hafif.launcher.platform.TorchController
 import com.hafif.launcher.ui.AnchorRect
 import com.hafif.launcher.ui.components.AppIconTile
 import com.hafif.launcher.ui.components.LauncherIcons
@@ -102,12 +103,14 @@ internal fun WorkspacePageGrid(
     iconCache: IconCache,
     appsManager: LauncherAppsManager,
     widgetHost: LauncherWidgetHost,
+    torchController: TorchController? = null,
     onAppClick: (AppCatalogEntry, AnchorRect?, View) -> Unit,
     onAppLongClick: (HomeItem, AppCatalogEntry, AnchorRect?) -> Unit,
     onDirectDragStart: (HomeItem) -> Unit,
     onFolderClick: (FolderItem, AnchorRect?) -> Unit,
     onFolderLongClick: (HomeItem, FolderItem, AnchorRect?) -> Unit,
     onWidgetLongClick: (HomeItem) -> Unit,
+    onBuiltinWidgetEdit: (HomeItem) -> Unit = {},
     onEditStack: (ULong) -> Unit,
     onUpdateStackSlots: (ULong, List<WidgetSlot>, List<WidgetSlot>, Int) -> Unit,
     onEdgePageTurn: (Int) -> Unit,
@@ -228,7 +231,9 @@ internal fun WorkspacePageGrid(
                 key(item.id) {
                     val isBeingDragged = dragging?.id == item.id
                     val curItem by rememberUpdatedState(item)
-                    val isTileGestureOwned = item.kind !is HomeItemKind.Widget && item.kind !is HomeItemKind.WidgetStack
+                    val isTileGestureOwned = item.kind !is HomeItemKind.Widget &&
+                        item.kind !is HomeItemKind.WidgetStack &&
+                        item.kind !is HomeItemKind.BuiltinWidget
 
                     Box(
                         modifier = Modifier
@@ -254,6 +259,7 @@ internal fun WorkspacePageGrid(
                                                         is HomeItemKind.Widget -> Unit
                                                         is HomeItemKind.Shortcut -> onShortcutClick(k.shortcut)
                                                         is HomeItemKind.WidgetStack -> Unit
+                                                        is HomeItemKind.BuiltinWidget -> Unit
                                                     }
                                                 },
                                             )
@@ -303,6 +309,7 @@ internal fun WorkspacePageGrid(
                                                             is HomeItemKind.Widget -> Unit
                                                             is HomeItemKind.Shortcut -> onShortcutLongClick(active, k.shortcut)
                                                             is HomeItemKind.WidgetStack -> Unit
+                                                            is HomeItemKind.BuiltinWidget -> Unit
                                                         }
                                                     } else {
                                                         val endPt = dragPointerState.value
@@ -554,6 +561,13 @@ internal fun WorkspacePageGrid(
                                     }
                                 }
                             }
+                            is HomeItemKind.BuiltinWidget -> {
+                                BuiltinWidgetTile(
+                                    widget = kind.widget,
+                                    torchController = torchController,
+                                    onEdit = { onBuiltinWidgetEdit(item) },
+                                )
+                            }
                         }
                     }
                 }
@@ -665,6 +679,12 @@ internal fun WorkspacePageGrid(
                                 .size(56.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
+                        )
+                        is HomeItemKind.BuiltinWidget -> Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.90f)),
                         )
                     }
                 }

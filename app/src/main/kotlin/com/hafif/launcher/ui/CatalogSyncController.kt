@@ -19,8 +19,11 @@ import com.hafif.launcher.cache.IconRenderConfig
 import com.hafif.launcher.platform.GestureAction
 import com.hafif.launcher.platform.IconPackManager
 import com.hafif.launcher.platform.LauncherAppsManager
+import com.hafif.launcher.platform.LegacyCoreV4PrefsSnapshot
 import com.hafif.launcher.platform.LoadedIconPack
 import com.hafif.launcher.platform.UiPreferences
+import com.hafif.launcher.platform.planCoreV4SeedCommands
+import com.hafif.launcher.platform.toPlatform
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -110,6 +113,55 @@ internal class CatalogSyncController(
                 uiPrefs.gesturesV2Migrated = true
             }
 
+            var effectiveState = fastState
+            var effectiveRev = fastRev
+            if (fastState != null && !isPersistenceBlocked()) {
+                val (markSeeded, seedCmds) = planCoreV4SeedCommands(
+                    loadStatus = loadStatus,
+                    alreadySeeded = uiPrefs.coreV4PrefsSeeded,
+                    currentSettings = fastState.settings,
+                    legacy = LegacyCoreV4PrefsSnapshot(
+                        accentPalette = uiPrefs.accentPalette,
+                        themedIconColor = uiPrefs.themedIconColor,
+                        themedOverPack = uiPrefs.themedOverPack,
+                        uiDensityScale = uiPrefs.uiDensityScale,
+                        dockStyle = uiPrefs.dockStyle,
+                        dockAlphaPercent = uiPrefs.dockAlphaPercent,
+                        dockBottomOffsetDp = uiPrefs.dockBottomOffsetDp,
+                        animationPreset = uiPrefs.animationPreset,
+                        animationSpeedPercent = uiPrefs.animationSpeedPercent,
+                        adaptiveNormalizeIcons = uiPrefs.adaptiveNormalizeIcons,
+                        hideAllLabels = uiPrefs.hideAllLabels,
+                        showFolderChromeInOpen = uiPrefs.showFolderChromeInOpen,
+                        splitSwipeDownEnabled = uiPrefs.splitSwipeDownEnabled,
+                        showAtAGlance = uiPrefs.showAtAGlance,
+                        wallpaperDimPercent = uiPrefs.wallpaperDimPercent,
+                    ),
+                )
+                if (seedCmds.isNotEmpty()) {
+                    var failed = false
+                    for (cmd in seedCmds) {
+                        val res = rustCore.mutateAndPersist(stateFile.absolutePath, cmd)
+                        res.onSuccess { tx ->
+                            effectiveState = tx.snapshot.state
+                            effectiveRev = tx.snapshot.revision
+                        }.onFailure {
+                            failed = true
+                        }
+                    }
+                    if (!failed && markSeeded) {
+                        uiPrefs.coreV4PrefsSeeded = true
+                    }
+                } else if (markSeeded) {
+                    uiPrefs.coreV4PrefsSeeded = true
+                }
+            }
+
+            val effSettings = effectiveState?.settings
+            if (effSettings != null) {
+                uiPrefs.appLocaleCache = effSettings.appLocale
+            }
+
             uiState.update {
                 it.copy(
                     activeIconPack = fastPack,
@@ -117,9 +169,24 @@ internal class CatalogSyncController(
                     themedBgColor = fastConfig.themedBgColor,
                     themedFgColor = fastConfig.themedFgColor,
                     doubleTapAction = uiPrefs.doubleTapAction,
+                    accentPalette = effSettings?.accentPalette?.toPlatform() ?: it.accentPalette,
+                    themedIconColor = effSettings?.themedIconColor?.toPlatform() ?: it.themedIconColor,
+                    themedOverPack = effSettings?.themedOverPack ?: it.themedOverPack,
+                    uiDensityScale = effSettings?.uiDensityScale?.toPlatform() ?: it.uiDensityScale,
+                    dockStyle = effSettings?.dockStyle?.toPlatform() ?: it.dockStyle,
+                    dockAlphaPercent = effSettings?.dockAlphaPercent?.toInt() ?: it.dockAlphaPercent,
+                    dockBottomOffsetDp = effSettings?.dockBottomOffsetDp?.toInt() ?: it.dockBottomOffsetDp,
+                    animationPreset = effSettings?.animationPreset?.toPlatform() ?: it.animationPreset,
+                    animationSpeedPercent = effSettings?.animationSpeedPercent?.toInt() ?: it.animationSpeedPercent,
+                    adaptiveNormalizeIcons = effSettings?.adaptiveNormalizeIcons ?: it.adaptiveNormalizeIcons,
+                    hideAllLabels = effSettings?.hideAllLabels ?: it.hideAllLabels,
+                    showFolderChromeInOpen = effSettings?.showFolderChromeInOpen ?: it.showFolderChromeInOpen,
+                    splitSwipeDownEnabled = effSettings?.splitSwipeDownEnabled ?: it.splitSwipeDownEnabled,
+                    showAtAGlance = effSettings?.atAGlanceEnabled ?: it.showAtAGlance,
+                    wallpaperDimPercent = effSettings?.wallpaperDimPercent?.toInt() ?: it.wallpaperDimPercent,
                 )
             }
-            publishState(fastState, true, fastRev)
+            publishState(effectiveState, true, effectiveRev)
             when {
                 loadErr != null -> showStatus(context.getString(R.string.error_generic, loadErr.message ?: ""))
                 loadStatus == RecoveryStatus.RecoveredFromBackup -> showStatus(context.getString(R.string.state_recovered_backup))

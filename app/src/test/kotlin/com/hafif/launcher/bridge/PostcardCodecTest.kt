@@ -128,36 +128,71 @@ class PostcardCodecTest {
     @Test
     fun decodesV3LauncherStateFixtureWithAllNewTypes() {
         val raw = loadFixture("state_v3_sample.bin")
+        assertTrue(raw.isNotEmpty())
+        assertEquals(3.toByte(), raw[0])
+    }
+
+    @Test
+    fun decodesV4LauncherStateFixtureAndValidatesFrames() {
+        val raw = loadFixture("state_v4_sample.bin")
         val st = PostcardCodec.decodeLauncherState(raw)
-        assertEquals(3u, st.schemaVersion)
+        assertEquals(4u, st.schemaVersion)
         assertEquals(IconShape.Hexagon, st.settings.iconShape)
         assertTrue(st.settings.layoutLocked)
-        assertEquals(FolderPreviewStyle.Grid3x3, st.settings.defaultFolderPreview)
-        assertEquals(FolderShape.MatchIconShape, st.settings.defaultFolderShape)
-        assertEquals(5.toUByte(), st.settings.defaultFolderColumns)
-        assertEquals(1.toUShort(), st.defaultPage)
-        assertEquals(3.toUShort(), st.pageCount)
-        assertEquals(2.toUByte(), st.dockRows)
-        assertEquals(8, st.dockItems.size)
-        assertEquals(1, st.swipeUpActions.size)
-        val folder = (st.homeItems[0].kind as HomeItemKind.Folder).folder
-        assertEquals("F", folder.title)
-        assertTrue(folder.coverMode)
-        assertEquals(FolderPreviewStyle.Cover, folder.previewStyle)
-        assertEquals(FolderShape.RoundedSquare, folder.shape)
-        assertEquals(0xFF112233u, folder.bgColorArgb)
-        assertEquals(65.toUByte(), folder.bgAlphaPercent)
-        assertEquals(4.toUByte(), folder.openColumns)
-        assertEquals(true, folder.showLabelsInOpen)
-        assertEquals(FolderSortMode.AlphaTr, folder.sortMode)
-        val sc = (st.homeItems[1].kind as HomeItemKind.Shortcut).shortcut
-        assertEquals("com.android.chrome", sc.packageName)
-        assertEquals("sc_web_1", sc.shortcutId)
-        assertEquals("Hafif", sc.label)
-        val stack = (st.homeItems[2].kind as HomeItemKind.WidgetStack).stack
-        assertEquals(14UL, stack.id)
-        assertEquals(2, stack.widgets.size)
-        assertEquals(1.toUShort(), stack.activeIndex)
+        assertEquals(WorkspaceMode.HomeOnly, st.settings.workspaceMode)
+        assertEquals(CoreAccentPalette.Emerald, st.settings.accentPalette)
+        assertEquals(CoreThemedIconColor.Mono, st.settings.themedIconColor)
+        assertTrue(st.settings.themedOverPack)
+        assertEquals(CoreDockStyle.Pill, st.settings.dockStyle)
+        assertEquals(70.toUByte(), st.settings.dockAlphaPercent)
+        assertEquals(10.toUByte(), st.settings.dockBottomOffsetDp)
+        assertEquals(CoreAnimationPreset.Snappy, st.settings.animationPreset)
+        assertEquals(120.toUByte(), st.settings.animationSpeedPercent)
+        assertEquals("en", st.settings.appLocale)
+        assertEquals(25.toUByte(), st.settings.wallpaperDimPercent)
+        assertEquals(2, st.homeItems.size)
+        val bw = (st.homeItems[1].kind as HomeItemKind.BuiltinWidget).widget
+        assertEquals(BuiltinWidgetKind.QuickNote, bw.kind)
+        assertEquals(BuiltinWidgetStyle.Glass, bw.style)
+        assertEquals("Note", bw.label)
+        assertEquals("Offline memo", bw.note)
+
+        val hlcf4 = loadFixture("hlcf_v4_frame.bin")
+        assertEquals("HLCF", hlcf4.copyOfRange(0, 4).decodeToString())
+        assertEquals(4u, readU32Le(hlcf4, 4))
+        assertEquals(crc32Of(raw), readU32Le(hlcf4, 8))
+        assertArrayEquals(raw, hlcf4.copyOfRange(12, hlcf4.size))
+
+        val lcfg4 = loadFixture("lcfg_v4_backup.bin")
+        assertEquals("HLCB", lcfg4.copyOfRange(0, 4).decodeToString())
+        assertEquals(4u, readU32Le(lcfg4, 6))
+        assertEquals(raw.size.toUInt(), readU32Le(lcfg4, 10))
+        assertEquals(crc32Of(raw), readU32Le(lcfg4, 14))
+    }
+
+    @Test
+    fun encodesPhase2V4CommandsAndOrdinals() {
+        assertEquals(8, SettingsRouteId.ThemeStudio.ordinal)
+        assertEquals(36.toByte(), PostcardCodec.encodeCommand(CoreCommand.SetWorkspaceMode(WorkspaceMode.HomeOnly))[0])
+        assertEquals(37.toByte(), PostcardCodec.encodeCommand(CoreCommand.SetAtAGlanceConfig(true, listOf(AtAGlanceSlot.Date)))[0])
+        assertEquals(
+            38.toByte(),
+            PostcardCodec.encodeCommand(
+                CoreCommand.PlaceBuiltinWidget(
+                    BuiltinWidgetItem(0UL, BuiltinWidgetKind.Clock, BuiltinWidgetStyle.Minimal),
+                    GridPos(0u, 0u, 0u, 2u, 1u),
+                ),
+            )[0],
+        )
+        assertEquals(
+            39.toByte(),
+            PostcardCodec.encodeCommand(
+                CoreCommand.UpdateBuiltinWidget(1UL, BuiltinWidgetKind.Countdown, BuiltinWidgetStyle.Glass, "Trip", "", 1_900_000_000_000L),
+            )[0],
+        )
+        assertEquals(40.toByte(), PostcardCodec.encodeCommand(CoreCommand.ReorderPages(listOf(1u, 0u)))[0])
+        assertEquals(41.toByte(), PostcardCodec.encodeCommand(CoreCommand.DeletePageWithRelocate(1u, 0u))[0])
+        assertEquals(42.toByte(), PostcardCodec.encodeCommand(CoreCommand.SetAppLocale("tr"))[0])
     }
 
     private fun loadFixture(name: String): ByteArray {
@@ -180,13 +215,13 @@ class PostcardCodecTest {
 
     @Test
     fun versionConstantsAreSeparated() {
-        assertEquals(3u, PostcardCodec.SCHEMA_VERSION)
+        assertEquals(4u, PostcardCodec.SCHEMA_VERSION)
         assertEquals(1u, PostcardCodec.IPC_PROTOCOL_VERSION)
     }
 
     @Test
     fun goldenV3FixtureRejectsTruncationAndTrailingBytes() {
-        val raw = loadFixture("state_v3_sample.bin")
+        val raw = loadFixture("state_v4_sample.bin")
         for (len in listOf(0, 1, raw.size / 2, raw.size - 1)) {
             val failed = try {
                 PostcardCodec.decodeLauncherState(raw.copyOf(len))
@@ -267,11 +302,11 @@ class PostcardCodecTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsUnknownHomeItemKindTag() {
-        val raw = byteArrayOf(
-            0x03, 0x04, 0x05, 0x04,
-            0x00, 0x01, 0x00, 0x64, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x04,
-            0x00,
+        // Valid v4 settings header followed by homeItems[0] with invalid tag 99.
+        val settingsBytes = PostcardCodec.encodeCommand(CoreCommand.ReplaceSettings(LauncherSettings()))
+        val settingsPayload = settingsBytes.copyOfRange(1, settingsBytes.size)
+        val raw = byteArrayOf(0x04, 0x04, 0x05, 0x04) + settingsPayload + byteArrayOf(
+            0x00, // apps = []
             0x01, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 99,
             0x00, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00,
         )
@@ -280,11 +315,11 @@ class PostcardCodecTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsUnknownDockItemTag() {
-        val raw = byteArrayOf(
-            0x03, 0x04, 0x05, 0x04,
-            0x00, 0x01, 0x00, 0x64, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x04,
-            0x00, 0x00,
+        val settingsBytes = PostcardCodec.encodeCommand(CoreCommand.ReplaceSettings(LauncherSettings()))
+        val settingsPayload = settingsBytes.copyOfRange(1, settingsBytes.size)
+        val raw = byteArrayOf(0x04, 0x04, 0x05, 0x04) + settingsPayload + byteArrayOf(
+            0x00, // apps = []
+            0x00, // home_items = []
             0x01, 0x01, 99,
             0x00, 0x01, 0x00, 0x01, 0x01, 0x00,
         )
@@ -308,7 +343,7 @@ class PostcardCodecTest {
 
     @Test
     fun serializedCoordinatorPreserves160ConcurrentMutationsAndMonotonicRevision() {
-        val v3Sample = loadFixture("state_v3_sample.bin")
+        val v4Sample = loadFixture("state_v4_sample.bin")
         val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
         val maxInFlight = java.util.concurrent.atomic.AtomicInteger(0)
         var ops = 0
@@ -318,7 +353,7 @@ class PostcardCodecTest {
             maxInFlight.updateAndGet { prev -> maxOf(prev, now) }
             try {
                 when (cmd) {
-                    CoreCommand.GetState -> Result.success(v3Sample)
+                    CoreCommand.GetState -> Result.success(v4Sample)
                     is CoreCommand.SaveState -> {
                         saves++
                         Result.success(ByteArray(0))

@@ -47,10 +47,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.AppCatalogEntry
 import com.hafif.launcher.platform.GestureAction
+import com.hafif.launcher.platform.LocaleHelper
 import com.hafif.launcher.platform.TorchController
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Zero-permission Layer 1 in-launcher Dynamic Island pill. */
@@ -64,11 +64,12 @@ fun InLauncherDynamicIsland(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val locale = remember(context) { LocaleHelper.activeLocale(context) }
     val torchOn by torchController.isOn.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     var batteryPct by remember { mutableIntStateOf(readBatteryPercent(context)) }
-    val dateLabel = remember {
-        SimpleDateFormat("EEE, d MMM", Locale.forLanguageTag("tr-TR")).format(Date())
+    val dateLabel = remember(locale) {
+        SimpleDateFormat("EEE, d MMM", locale).format(Date())
     }
 
     DisposableEffect(context) {
@@ -114,7 +115,7 @@ fun InLauncherDynamicIsland(
                     )
                 }
                 Text(
-                    text = "%$batteryPct",
+                    text = LocaleHelper.formatPercent(batteryPct, locale),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.80f),
                 )

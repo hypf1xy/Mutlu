@@ -318,4 +318,49 @@ dock_style=String:dark";
         assert_eq!(restored.dock_items.len(), 5);
         assert_eq!(restored.dock_rows, 1);
     }
+
+    #[test]
+    fn v4_lcfg_v2_backup_round_trip_with_theme_studio_and_builtin_widget() {
+        let mut s = LauncherState::default();
+        s.settings.workspace_mode = crate::model::WorkspaceMode::HomeOnly;
+        s.settings.accent_palette = crate::model::AccentPalette::Rose;
+        s.settings.dock_style = crate::model::DockStyle::Pill;
+        s.settings.app_locale = "tr".to_owned();
+        let item_id = s.alloc_id();
+        let bw_id = s.alloc_id();
+        s.home_items.push(crate::model::HomeItem {
+            id: item_id,
+            pos: crate::model::GridPos {
+                page: 0,
+                col: 0,
+                row: 0,
+                span_x: 2,
+                span_y: 1,
+            },
+            kind: crate::model::HomeItemKind::BuiltinWidget(crate::model::BuiltinWidgetItem {
+                id: bw_id,
+                kind: crate::model::BuiltinWidgetKind::QuickNote,
+                style: crate::model::BuiltinWidgetStyle::Glass,
+                label: "Note".to_owned(),
+                note: "Backup ok".to_owned(),
+                target_epoch_ms: None,
+            }),
+        });
+        s.normalize_invariants();
+
+        let prefs = "core_v4_prefs_seeded=Boolean:true";
+        let bytes = export_backup_full(&s, prefs).unwrap();
+        assert_eq!(
+            u32::from_le_bytes([bytes[6], bytes[7], bytes[8], bytes[9]]),
+            4
+        );
+        let (restored, restored_prefs) = import_backup_full(&bytes).unwrap();
+        assert_eq!(restored, s);
+        assert_eq!(restored_prefs.as_deref(), Some(prefs));
+
+        let mut flipped = bytes.clone();
+        let last = flipped.len() - 1;
+        flipped[last] ^= 0x04;
+        assert!(import_backup_full(&flipped).is_err());
+    }
 }

@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.collectLatest
 
 private sealed interface SettingsRoute {
     data object Home : SettingsRoute
+    data object ThemeStudio : SettingsRoute
     data object HomeScreen : SettingsRoute
     data object Folders : SettingsRoute
     data object Wallpaper : SettingsRoute
@@ -76,6 +77,7 @@ private fun SettingsRouteId.toRoute(): SettingsRoute = when (this) {
     SettingsRouteId.Gestures -> SettingsRoute.Gestures
     SettingsRouteId.Backup -> SettingsRoute.Backup
     SettingsRouteId.About -> SettingsRoute.About
+    SettingsRouteId.ThemeStudio -> SettingsRoute.ThemeStudio
 }
 
 @Composable
@@ -163,6 +165,7 @@ fun SettingsScreen(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                         listOf(
+                            SettingsRoute.ThemeStudio to R.string.settings_theme_studio,
                             SettingsRoute.HomeScreen to R.string.settings_home,
                             SettingsRoute.Folders to R.string.settings_folders_nav,
                             SettingsRoute.Drawer to R.string.settings_drawer,
@@ -289,12 +292,21 @@ fun SettingsScreen(
                                 } else {
                                     Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
                                         SettingsCategoryRow(
+                                            icon = LauncherIcons.Palette,
+                                            badgeBg = MaterialTheme.colorScheme.primaryContainer,
+                                            badgeFg = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = stringResource(R.string.settings_theme_studio),
+                                            subtitle = stringResource(R.string.settings_theme_studio_sub),
+                                            shape = expressiveGroupShape(0, 6),
+                                            onClick = { backStack.add(SettingsRoute.ThemeStudio) },
+                                        )
+                                        SettingsCategoryRow(
                                             icon = LauncherIcons.Home,
                                             badgeBg = MaterialTheme.colorScheme.primaryContainer,
                                             badgeFg = MaterialTheme.colorScheme.onPrimaryContainer,
                                             title = stringResource(R.string.settings_home),
                                             subtitle = stringResource(R.string.settings_home_sub),
-                                            shape = expressiveGroupShape(0, 5),
+                                            shape = expressiveGroupShape(1, 6),
                                             onClick = { backStack.add(SettingsRoute.HomeScreen) },
                                         )
                                         SettingsCategoryRow(
@@ -303,7 +315,7 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onSecondaryContainer,
                                             title = stringResource(R.string.settings_folders_nav),
                                             subtitle = stringResource(R.string.settings_folders_sub),
-                                            shape = expressiveGroupShape(1, 5),
+                                            shape = expressiveGroupShape(2, 6),
                                             onClick = { backStack.add(SettingsRoute.Folders) },
                                         )
                                         SettingsCategoryRow(
@@ -312,7 +324,7 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onTertiaryContainer,
                                             title = stringResource(R.string.settings_wallpaper),
                                             subtitle = stringResource(R.string.settings_wallpaper_sub),
-                                            shape = expressiveGroupShape(2, 5),
+                                            shape = expressiveGroupShape(3, 6),
                                             onClick = { backStack.add(SettingsRoute.Wallpaper) },
                                         )
                                         SettingsCategoryRow(
@@ -321,7 +333,7 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onSecondaryContainer,
                                             title = stringResource(R.string.settings_drawer),
                                             subtitle = stringResource(R.string.settings_drawer_sub),
-                                            shape = expressiveGroupShape(3, 5),
+                                            shape = expressiveGroupShape(4, 6),
                                             onClick = { backStack.add(SettingsRoute.Drawer) },
                                         )
                                         SettingsCategoryRow(
@@ -330,7 +342,7 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onTertiaryContainer,
                                             title = stringResource(R.string.settings_icons),
                                             subtitle = stringResource(R.string.settings_icons_sub),
-                                            shape = expressiveGroupShape(4, 5),
+                                            shape = expressiveGroupShape(5, 6),
                                             onClick = { backStack.add(SettingsRoute.Icons) },
                                         )
                                     }
@@ -385,6 +397,15 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                        }
+
+                        entry<SettingsRoute.ThemeStudio> {
+                            ThemeStudioPage(
+                                settings = settings,
+                                uiState = uiState,
+                                stateHolder = stateHolder,
+                                onBack = popBack,
+                            )
                         }
 
                         entry<SettingsRoute.HomeScreen> {

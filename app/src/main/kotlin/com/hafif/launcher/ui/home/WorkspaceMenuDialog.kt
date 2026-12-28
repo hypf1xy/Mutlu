@@ -101,6 +101,12 @@ internal fun WorkspaceMenuDialog(
                 ) {
                     stateHolder.addEmptyPage()
                 }
+                WorkspaceMenuRow(
+                    label = stringResource(R.string.menu_manage_pages),
+                    icon = LauncherIcons.AppsGrid,
+                ) {
+                    stateHolder.setPageManagerOpen(true)
+                }
                 if (!isCurrentDefault) {
                     WorkspaceMenuRow(
                         label = stringResource(R.string.menu_set_default_page),

@@ -57,6 +57,9 @@ pub fn sync_catalog(state: &mut LauncherState, incoming: &[AppEntry], now_ms: u6
     if removed > 0 {
         prune_missing_refs(state, &seen);
     }
+    if added > 0 && state.settings.workspace_mode == crate::model::WorkspaceMode::HomeOnly {
+        crate::layout::reconcile_home_only_apps(state);
+    }
 
     CatalogDiff {
         added,
@@ -71,7 +74,8 @@ fn prune_missing_refs(state: &mut LauncherState, valid_keys: &HashSet<AppKey>) {
             HomeItemKind::App(k) => return valid_keys.contains(k),
             HomeItemKind::Widget { .. }
             | HomeItemKind::Shortcut(_)
-            | HomeItemKind::WidgetStack(_) => return true,
+            | HomeItemKind::WidgetStack(_)
+            | HomeItemKind::BuiltinWidget(_) => return true,
             HomeItemKind::Folder(folder) => {
                 folder.apps.retain(|k| valid_keys.contains(k));
                 if folder.apps.is_empty() {

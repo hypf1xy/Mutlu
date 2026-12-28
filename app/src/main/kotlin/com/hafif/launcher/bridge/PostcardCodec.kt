@@ -82,12 +82,45 @@ data class SwipeUpBinding(
     val target: AppKey,
 )
 
+enum class WorkspaceMode { Drawer, HomeOnly }
+
+enum class AtAGlanceSlot {
+    Date,
+    Battery,
+    NextAlarm,
+    Flashlight,
+    DigitalClock,
+    DayProgress,
+    SearchShortcut,
+}
+
+enum class BuiltinWidgetKind {
+    Clock,
+    Calendar,
+    Battery,
+    Countdown,
+    QuickNote,
+    FlashlightTile,
+}
+
+enum class BuiltinWidgetStyle { Minimal, Tonal, Glass }
+
+data class BuiltinWidgetItem(
+    val id: ULong,
+    val kind: BuiltinWidgetKind,
+    val style: BuiltinWidgetStyle = BuiltinWidgetStyle.Tonal,
+    val label: String = "",
+    val note: String = "",
+    val targetEpochMs: Long? = null,
+)
+
 sealed interface HomeItemKind {
     data class App(val key: AppKey) : HomeItemKind
     data class Folder(val folder: FolderItem) : HomeItemKind
     data class Widget(val widgetId: Int, val providerComponent: String) : HomeItemKind
     data class Shortcut(val shortcut: ShortcutRef) : HomeItemKind
     data class WidgetStack(val stack: WidgetStackItem) : HomeItemKind
+    data class BuiltinWidget(val widget: BuiltinWidgetItem) : HomeItemKind
 }
 
 data class HomeItem(val id: ULong, val pos: GridPos, val kind: HomeItemKind)
@@ -113,14 +146,20 @@ enum class IconShape {
 enum class RecoveryStatus { Clean, RecoveredFromBackup, CreatedDefault, PreservedCorrupt, NewerSchema }
 enum class SearchMatchKind { ExactOrPrefix, Acronym, FuzzyLabel, Package }
 
+enum class CoreAccentPalette { Blue, Teal, Emerald, Amber, Rose, Violet, Slate }
+enum class CoreThemedIconColor { Auto, Blue, Emerald, Amber, Rose, Violet, Mono }
+enum class CoreUiDensityScale { Compact, Balanced, Default }
+enum class CoreDockStyle { Glass, Dark, Transparent, Pill, Hidden }
+enum class CoreAnimationPreset { Snappy, Fluid, Minimal, Reduced }
+
 data class LauncherSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val useDynamicColor: Boolean = true,
     val iconShape: IconShape = IconShape.System,
-    val iconScalePercent: UByte = 100u,
+    val iconScalePercent: UByte = 88u,
     val showHomeLabels: Boolean = true,
     val showDrawerLabels: Boolean = true,
-    val themedIcons: Boolean = false,
+    val themedIcons: Boolean = true,
     val blurEnabled: Boolean = true,
     val searchBarBottom: Boolean = false,
     val iconPackPackage: String? = null,
@@ -130,6 +169,31 @@ data class LauncherSettings(
     val defaultFolderPreview: FolderPreviewStyle = FolderPreviewStyle.Grid2x2,
     val defaultFolderShape: FolderShape = FolderShape.System,
     val defaultFolderColumns: UByte = 4u,
+    val workspaceMode: WorkspaceMode = WorkspaceMode.Drawer,
+    val accentPalette: CoreAccentPalette = CoreAccentPalette.Blue,
+    val themedIconColor: CoreThemedIconColor = CoreThemedIconColor.Auto,
+    val themedOverPack: Boolean = false,
+    val uiDensityScale: CoreUiDensityScale = CoreUiDensityScale.Compact,
+    val dockStyle: CoreDockStyle = CoreDockStyle.Glass,
+    val dockAlphaPercent: UByte = 55u,
+    val dockBottomOffsetDp: UByte = 6u,
+    val animationPreset: CoreAnimationPreset = CoreAnimationPreset.Fluid,
+    val animationSpeedPercent: UByte = 100u,
+    val adaptiveNormalizeIcons: Boolean = true,
+    val hideAllLabels: Boolean = false,
+    val showFolderChromeInOpen: Boolean = false,
+    val splitSwipeDownEnabled: Boolean = true,
+    val atAGlanceEnabled: Boolean = true,
+    val atAGlanceSlots: List<AtAGlanceSlot> = DEFAULT_AT_A_GLANCE_SLOTS,
+    val appLocale: String = "",
+    val wallpaperDimPercent: UByte = 0u,
+)
+
+val DEFAULT_AT_A_GLANCE_SLOTS: List<AtAGlanceSlot> = listOf(
+    AtAGlanceSlot.Date,
+    AtAGlanceSlot.Battery,
+    AtAGlanceSlot.NextAlarm,
+    AtAGlanceSlot.Flashlight,
 )
 
 data class UsageStat(val key: AppKey, val score: Double, val lastLaunchMs: ULong)
@@ -162,6 +226,7 @@ enum class SettingsRouteId {
     Wallpaper,
     Backup,
     About,
+    ThemeStudio,
 }
 
 enum class SettingsMatchKind {
@@ -253,10 +318,24 @@ sealed interface CoreCommand {
     data class UpdateWidgetStack(val homeItemId: ULong, val widgets: List<WidgetSlot>, val activeIndex: UShort) : CoreCommand
     data class ExportBackupFull(val uiPrefsBlob: String) : CoreCommand
     data class ImportBackupFull(val bytes: ByteArray) : CoreCommand
+    data class SetWorkspaceMode(val mode: WorkspaceMode) : CoreCommand
+    data class SetAtAGlanceConfig(val enabled: Boolean, val slots: List<AtAGlanceSlot>) : CoreCommand
+    data class PlaceBuiltinWidget(val widget: BuiltinWidgetItem, val preferred: GridPos) : CoreCommand
+    data class UpdateBuiltinWidget(
+        val homeItemId: ULong,
+        val kind: BuiltinWidgetKind,
+        val style: BuiltinWidgetStyle,
+        val label: String,
+        val note: String,
+        val targetEpochMs: Long?,
+    ) : CoreCommand
+    data class ReorderPages(val order: List<UShort>) : CoreCommand
+    data class DeletePageWithRelocate(val page: UShort, val targetPage: UShort?) : CoreCommand
+    data class SetAppLocale(val localeTag: String) : CoreCommand
 }
 
 object PostcardCodec {
-    const val SCHEMA_VERSION: UInt = 3u
+    const val SCHEMA_VERSION: UInt = 4u
     const val IPC_PROTOCOL_VERSION: UInt = 1u
     private const val MAX_COLLECTION_SIZE = 100_000
 
@@ -465,6 +544,53 @@ object PostcardCodec {
             is CoreCommand.ImportBackupFull -> {
                 writeVarintULong(out, 35UL)
                 writeByteSlice(out, cmd.bytes)
+            }
+            is CoreCommand.SetWorkspaceMode -> {
+                writeVarintULong(out, 36UL)
+                writeVarintULong(out, cmd.mode.ordinal.toULong())
+            }
+            is CoreCommand.SetAtAGlanceConfig -> {
+                writeVarintULong(out, 37UL)
+                writeBool(out, cmd.enabled)
+                writeVarintULong(out, cmd.slots.size.toULong())
+                for (slot in cmd.slots) {
+                    writeVarintULong(out, slot.ordinal.toULong())
+                }
+            }
+            is CoreCommand.PlaceBuiltinWidget -> {
+                writeVarintULong(out, 38UL)
+                writeBuiltinWidget(out, cmd.widget)
+                writeGridPos(out, cmd.preferred)
+            }
+            is CoreCommand.UpdateBuiltinWidget -> {
+                writeVarintULong(out, 39UL)
+                writeVarintULong(out, cmd.homeItemId)
+                writeVarintULong(out, cmd.kind.ordinal.toULong())
+                writeVarintULong(out, cmd.style.ordinal.toULong())
+                writeString(out, cmd.label)
+                writeString(out, cmd.note)
+                writeOptionI64(out, cmd.targetEpochMs)
+            }
+            is CoreCommand.ReorderPages -> {
+                writeVarintULong(out, 40UL)
+                writeVarintULong(out, cmd.order.size.toULong())
+                for (p in cmd.order) {
+                    writeVarintULong(out, p.toULong())
+                }
+            }
+            is CoreCommand.DeletePageWithRelocate -> {
+                writeVarintULong(out, 41UL)
+                writeVarintULong(out, cmd.page.toULong())
+                if (cmd.targetPage == null) {
+                    out.write(0)
+                } else {
+                    out.write(1)
+                    writeVarintULong(out, cmd.targetPage.toULong())
+                }
+            }
+            is CoreCommand.SetAppLocale -> {
+                writeVarintULong(out, 42UL)
+                writeString(out, cmd.localeTag)
             }
         }
         return out.toByteArray()
@@ -851,6 +977,32 @@ object PostcardCodec {
         return WidgetStackItem(id, widgets, activeIndex)
     }
 
+    private fun writeBuiltinWidget(out: ByteArrayOutputStream, bw: BuiltinWidgetItem) {
+        writeVarintULong(out, bw.id)
+        writeVarintULong(out, bw.kind.ordinal.toULong())
+        writeVarintULong(out, bw.style.ordinal.toULong())
+        writeString(out, bw.label)
+        writeString(out, bw.note)
+        writeOptionI64(out, bw.targetEpochMs)
+    }
+
+    private fun readBuiltinWidget(r: Reader): BuiltinWidgetItem {
+        val id = r.readVarintULong()
+        val kindIdx = r.readVarintULong().toInt()
+        val styleIdx = r.readVarintULong().toInt()
+        val label = r.readString()
+        val note = r.readString()
+        val targetEpochMs = r.readOptionI64()
+        return BuiltinWidgetItem(
+            id = id,
+            kind = BuiltinWidgetKind.entries.getOrElse(kindIdx) { BuiltinWidgetKind.Clock },
+            style = BuiltinWidgetStyle.entries.getOrElse(styleIdx) { BuiltinWidgetStyle.Tonal },
+            label = label,
+            note = note,
+            targetEpochMs = targetEpochMs,
+        )
+    }
+
     private fun writeHomeItemKind(out: ByteArrayOutputStream, kind: HomeItemKind) {
         when (kind) {
             is HomeItemKind.App -> {
@@ -874,6 +1026,10 @@ object PostcardCodec {
                 writeVarintULong(out, 4UL)
                 writeWidgetStack(out, kind.stack)
             }
+            is HomeItemKind.BuiltinWidget -> {
+                writeVarintULong(out, 5UL)
+                writeBuiltinWidget(out, kind.widget)
+            }
         }
     }
 
@@ -883,6 +1039,7 @@ object PostcardCodec {
         2 -> HomeItemKind.Widget(r.readZigZagI32(), r.readString())
         3 -> HomeItemKind.Shortcut(readShortcutRef(r))
         4 -> HomeItemKind.WidgetStack(readWidgetStack(r))
+        5 -> HomeItemKind.BuiltinWidget(readBuiltinWidget(r))
         else -> throw IllegalArgumentException("Geçersiz HomeItemKind tag: $tag")
     }
 
@@ -922,6 +1079,27 @@ object PostcardCodec {
         writeVarintULong(out, s.defaultFolderPreview.ordinal.toULong())
         writeVarintULong(out, s.defaultFolderShape.ordinal.toULong())
         writeU8(out, s.defaultFolderColumns)
+        writeVarintULong(out, s.workspaceMode.ordinal.toULong())
+        writeVarintULong(out, s.accentPalette.ordinal.toULong())
+        writeVarintULong(out, s.themedIconColor.ordinal.toULong())
+        writeBool(out, s.themedOverPack)
+        writeVarintULong(out, s.uiDensityScale.ordinal.toULong())
+        writeVarintULong(out, s.dockStyle.ordinal.toULong())
+        writeU8(out, s.dockAlphaPercent)
+        writeU8(out, s.dockBottomOffsetDp)
+        writeVarintULong(out, s.animationPreset.ordinal.toULong())
+        writeU8(out, s.animationSpeedPercent)
+        writeBool(out, s.adaptiveNormalizeIcons)
+        writeBool(out, s.hideAllLabels)
+        writeBool(out, s.showFolderChromeInOpen)
+        writeBool(out, s.splitSwipeDownEnabled)
+        writeBool(out, s.atAGlanceEnabled)
+        writeVarintULong(out, s.atAGlanceSlots.size.toULong())
+        for (slot in s.atAGlanceSlots) {
+            writeVarintULong(out, slot.ordinal.toULong())
+        }
+        writeString(out, s.appLocale)
+        writeU8(out, s.wallpaperDimPercent)
     }
 
     private fun readSettings(r: Reader): LauncherSettings {
@@ -941,6 +1119,29 @@ object PostcardCodec {
         val defPrevIdx = r.readVarintULong().toInt()
         val defShapeIdx = r.readVarintULong().toInt()
         val defCols = r.readU8()
+        val wsModeIdx = r.readVarintULong().toInt()
+        val accentIdx = r.readVarintULong().toInt()
+        val themedColorIdx = r.readVarintULong().toInt()
+        val themedOverPack = r.readBool()
+        val densityIdx = r.readVarintULong().toInt()
+        val dockStyleIdx = r.readVarintULong().toInt()
+        val dockAlpha = r.readU8()
+        val dockBottomOffset = r.readU8()
+        val animPresetIdx = r.readVarintULong().toInt()
+        val animSpeed = r.readU8()
+        val adaptiveNorm = r.readBool()
+        val hideAllLabels = r.readBool()
+        val showFolderChrome = r.readBool()
+        val splitSwipeDown = r.readBool()
+        val atAGlanceEnabled = r.readBool()
+        val slotCount = r.readCount()
+        val slots = ArrayList<AtAGlanceSlot>(minOf(slotCount, 8))
+        repeat(slotCount) {
+            val sIdx = r.readVarintULong().toInt()
+            AtAGlanceSlot.entries.getOrNull(sIdx)?.let { slots.add(it) }
+        }
+        val appLocale = r.readString()
+        val wallpaperDim = r.readU8()
         return LauncherSettings(
             themeMode = ThemeMode.entries.getOrElse(themeIdx) { ThemeMode.System },
             useDynamicColor = useDynamic,
@@ -958,6 +1159,24 @@ object PostcardCodec {
             defaultFolderPreview = FolderPreviewStyle.entries.getOrElse(defPrevIdx) { FolderPreviewStyle.Grid2x2 },
             defaultFolderShape = FolderShape.entries.getOrElse(defShapeIdx) { FolderShape.System },
             defaultFolderColumns = defCols,
+            workspaceMode = WorkspaceMode.entries.getOrElse(wsModeIdx) { WorkspaceMode.Drawer },
+            accentPalette = CoreAccentPalette.entries.getOrElse(accentIdx) { CoreAccentPalette.Blue },
+            themedIconColor = CoreThemedIconColor.entries.getOrElse(themedColorIdx) { CoreThemedIconColor.Auto },
+            themedOverPack = themedOverPack,
+            uiDensityScale = CoreUiDensityScale.entries.getOrElse(densityIdx) { CoreUiDensityScale.Compact },
+            dockStyle = CoreDockStyle.entries.getOrElse(dockStyleIdx) { CoreDockStyle.Glass },
+            dockAlphaPercent = dockAlpha,
+            dockBottomOffsetDp = dockBottomOffset,
+            animationPreset = CoreAnimationPreset.entries.getOrElse(animPresetIdx) { CoreAnimationPreset.Fluid },
+            animationSpeedPercent = animSpeed,
+            adaptiveNormalizeIcons = adaptiveNorm,
+            hideAllLabels = hideAllLabels,
+            showFolderChromeInOpen = showFolderChrome,
+            splitSwipeDownEnabled = splitSwipeDown,
+            atAGlanceEnabled = atAGlanceEnabled,
+            atAGlanceSlots = slots,
+            appLocale = appLocale,
+            wallpaperDimPercent = wallpaperDim,
         )
     }
 
@@ -997,6 +1216,16 @@ object PostcardCodec {
         } else {
             out.write(1)
             writeBool(out, value)
+        }
+    }
+
+    private fun writeOptionI64(out: ByteArrayOutputStream, value: Long?) {
+        if (value == null) {
+            out.write(0)
+        } else {
+            out.write(1)
+            val zz = ((value shl 1) xor (value shr 63)).toULong()
+            writeVarintULong(out, zz)
         }
     }
 
@@ -1068,6 +1297,12 @@ object PostcardCodec {
         fun readOptionU32(): UInt? = if (readBool()) readVarintULong().toUInt() else null
 
         fun readOptionBool(): Boolean? = if (readBool()) readBool() else null
+
+        fun readOptionI64(): Long? {
+            if (!readBool()) return null
+            val zz = readVarintULong()
+            return ((zz shr 1) xor (0UL - (zz and 1UL))).toLong()
+        }
 
         fun readZigZagI32(): Int {
             val zz = readVarintULong().toUInt()

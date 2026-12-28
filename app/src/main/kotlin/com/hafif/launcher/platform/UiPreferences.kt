@@ -276,6 +276,20 @@ class UiPreferences(context: Context) {
         } ?: NotificationBadgeMode.Dot
         set(value) { prefs.edit { putString("notification_badge_mode", value.name) } }
 
+    var coreV4PrefsSeeded: Boolean
+        get() = prefs.getBoolean("core_v4_prefs_seeded", false)
+        set(value) { prefs.edit { putBoolean("core_v4_prefs_seeded", value) } }
+
+    /** Synchronous startup cache for API 29-32 attachBaseContext before Rust core loads. */
+    var appLocaleCache: String
+        get() = prefs.getString("app_locale_cache", "")?.takeIf { it == "en" || it == "tr" } ?: ""
+        set(value) {
+            val safe = if (value == "en" || value == "tr") value else ""
+            prefs.edit { putString("app_locale_cache", safe) }
+        }
+
+    fun hasCustomizedKey(key: String): Boolean = prefs.contains(key)
+
     fun loadDrawerTags(): List<DrawerTag> {
         val raw = prefs.getString("drawer_tags_v1", null) ?: return emptyList()
         return raw.lineSequence()
@@ -375,6 +389,7 @@ internal fun decodeUiPrefsBackupText(blob: String): List<UiPrefEntry> {
         "show_folder_chrome_in_open", "hide_all_labels", "adaptive_normalize_icons",
         "split_swipe_down_enabled", "in_launcher_island_enabled",
         "in_launcher_assistive_enabled", "in_launcher_bubble_enabled", "assistive_touch_edge_right",
+        "core_v4_prefs_seeded",
     )
     val allowedInt = setOf(
         "drawer_columns", "drawer_row_spacing_dp", "drawer_label_size_sp", "wallpaper_dim_percent",
@@ -386,7 +401,7 @@ internal fun decodeUiPrefsBackupText(blob: String): List<UiPrefEntry> {
         "swipe_down_left_action", "swipe_down_right_action", "swipe_left_action", "swipe_right_action",
         "page_transition_effect", "dock_style", "ui_density_scale", "animation_preset",
         "accent_palette", "themed_icon_color", "drawer_tags_v1", "drawer_tag_map_v1",
-        "notification_badge_mode", "control_panel_tiles", "control_panel_apps",
+        "notification_badge_mode", "control_panel_tiles", "control_panel_apps", "app_locale_cache",
     )
     val out = ArrayList<UiPrefEntry>()
     blob.lineSequence().forEach { line ->

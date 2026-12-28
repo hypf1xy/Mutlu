@@ -3,6 +3,7 @@ package com.hafif.launcher
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.os.Build
@@ -66,6 +67,7 @@ import com.hafif.launcher.bridge.ThemeMode
 import com.hafif.launcher.di.AppContainer
 import com.hafif.launcher.platform.CrashRecorder
 import com.hafif.launcher.platform.GestureAction
+import com.hafif.launcher.platform.LocaleHelper
 import com.hafif.launcher.platform.NotificationDotService
 import com.hafif.launcher.platform.NotificationBadgeMode
 import com.hafif.launcher.platform.WidgetProviderOption
@@ -101,6 +103,10 @@ private data class PendingWidget(val widgetId: Int, val option: WidgetProviderOp
 class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer
     private lateinit var stateHolder: LauncherStateHolder
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrapBaseContext(newBase))
+    }
 
     override fun onStart() {
         super.onStart()
@@ -270,7 +276,9 @@ class MainActivity : ComponentActivity() {
                     uiState.contextMenuTarget != null ||
                     uiState.controlPanelOpen ||
                     uiState.widgetPickerOpen ||
+                    uiState.pageManagerOpen ||
                     uiState.workspaceMenuOpen ||
+                    uiState.editingBuiltinWidgetItemId != null ||
                     uiState.editingWidgetId != null ||
                     uiState.openFolder != null ||
                     uiState.draggingHomeItem != null ||
@@ -290,7 +298,9 @@ class MainActivity : ComponentActivity() {
                     uiState.contextMenuTarget != null -> stateHolder.closeContextMenu()
                     uiState.controlPanelOpen -> stateHolder.setControlPanelOpen(false)
                     uiState.widgetPickerOpen -> stateHolder.closeWidgetPicker()
+                    uiState.pageManagerOpen -> stateHolder.setPageManagerOpen(false)
                     uiState.workspaceMenuOpen -> stateHolder.setWorkspaceMenuOpen(false)
+                    uiState.editingBuiltinWidgetItemId != null -> stateHolder.setEditingBuiltinWidgetItemId(null)
                     uiState.editingWidgetId != null -> stateHolder.setEditingWidgetId(null)
                     uiState.openFolder != null -> stateHolder.openFolder(null)
                     uiState.draggingHomeItem != null || uiState.draggingDrawerApp != null -> stateHolder.cancelDragging()
@@ -730,6 +740,10 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = {
                                     stateHolder.clearStackTarget()
                                     stateHolder.closeWidgetPicker()
+                                },
+                                onSelectBuiltin = { kind, style ->
+                                    stateHolder.clearStackTarget()
+                                    stateHolder.placeBuiltinWidget(kind, style)
                                 },
                                 onSelect = { option ->
                                     stateHolder.closeWidgetPicker()

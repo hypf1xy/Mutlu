@@ -58,6 +58,7 @@ impl CoreSession {
             CoreCommand::GetState => Ok(postcard::to_allocvec(&self.state)?),
             CoreCommand::ReplaceSettings { settings } => {
                 self.state.settings = settings;
+                self.state.normalize_invariants();
                 Ok(Vec::new())
             }
             CoreCommand::SyncCatalog { incoming, now_ms } => {
@@ -232,6 +233,49 @@ impl CoreSession {
                 self.state = restored;
                 self.search_index = None;
                 Ok(postcard::to_allocvec(&prefs_opt)?)
+            }
+            CoreCommand::SetWorkspaceMode { mode } => {
+                let placed = layout::set_workspace_mode(&mut self.state, mode)?;
+                Ok(postcard::to_allocvec(&placed)?)
+            }
+            CoreCommand::SetAtAGlanceConfig { enabled, slots } => {
+                layout::set_at_a_glance_config(&mut self.state, enabled, slots);
+                Ok(Vec::new())
+            }
+            CoreCommand::PlaceBuiltinWidget { widget, preferred } => {
+                let placed = layout::place_builtin_widget(&mut self.state, widget, preferred)?;
+                Ok(postcard::to_allocvec(&placed)?)
+            }
+            CoreCommand::UpdateBuiltinWidget {
+                home_item_id,
+                kind,
+                style,
+                label,
+                note,
+                target_epoch_ms,
+            } => {
+                layout::update_builtin_widget(
+                    &mut self.state,
+                    home_item_id,
+                    kind,
+                    style,
+                    label,
+                    note,
+                    target_epoch_ms,
+                )?;
+                Ok(Vec::new())
+            }
+            CoreCommand::ReorderPages { order } => {
+                layout::reorder_pages(&mut self.state, order)?;
+                Ok(Vec::new())
+            }
+            CoreCommand::DeletePageWithRelocate { page, target_page } => {
+                let count = layout::delete_page_with_relocate(&mut self.state, page, target_page)?;
+                Ok(postcard::to_allocvec(&count)?)
+            }
+            CoreCommand::SetAppLocale { locale_tag } => {
+                layout::set_app_locale(&mut self.state, locale_tag)?;
+                Ok(Vec::new())
             }
         }
     }

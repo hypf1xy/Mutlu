@@ -50,22 +50,33 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hafif.launcher.R
+import com.hafif.launcher.bridge.AtAGlanceSlot
+import com.hafif.launcher.bridge.DEFAULT_AT_A_GLANCE_SLOTS
+import com.hafif.launcher.platform.LocaleHelper
 import com.hafif.launcher.platform.TorchController
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 private data class GlanceSnapshot(
     val dateText: String,
+    val timeText: String,
+    val dayProgressPct: Int,
     val nextAlarm: String?,
     val batteryText: String,
     val isCharging: Boolean,
 )
 
 private fun readGlance(context: Context): GlanceSnapshot {
-    val locale = Locale.getDefault()
+    val locale = LocaleHelper.activeLocale(context)
+    val now = Date()
     val datePattern = DateFormat.getBestDateTimePattern(locale, "EEEEdMMM")
-    val dateText = SimpleDateFormat(datePattern, locale).format(Date())
+    val dateText = SimpleDateFormat(datePattern, locale).format(now)
+    val timeText = DateFormat.getTimeFormat(context).format(now)
+
+    val cal = Calendar.getInstance()
+    val minutesOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    val dayProgressPct = ((minutesOfDay * 100) / 1440).coerceIn(0, 100)
 
     val alarmMgr = context.getSystemService(AlarmManager::class.java)
     val nextTrigger = alarmMgr?.nextAlarmClock?.triggerTime
@@ -81,9 +92,9 @@ private fun readGlance(context: Context): GlanceSnapshot {
     val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
     val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
     val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else 0
-    val batteryText = "%$pct"
+    val batteryText = LocaleHelper.formatPercent(pct, locale)
 
-    return GlanceSnapshot(dateText, nextAlarm, batteryText, charging)
+    return GlanceSnapshot(dateText, timeText, dayProgressPct, nextAlarm, batteryText, charging)
 }
 
 private fun startSafely(context: Context, primary: Intent, fallback: Intent? = null) {
@@ -139,6 +150,8 @@ private fun openBatterySettings(context: Context) {
 @Composable
 fun AtAGlanceBar(
     torchController: TorchController,
+    slots: List<AtAGlanceSlot> = DEFAULT_AT_A_GLANCE_SLOTS,
+    onOpenSearch: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -147,6 +160,7 @@ fun AtAGlanceBar(
     var snapshot by remember { mutableStateOf(readGlance(context)) }
     val torchAvailable by torchController.isAvailable.collectAsStateWithLifecycle()
     val torchOn by torchController.isOn.collectAsStateWithLifecycle()
+    val locale = remember(context) { LocaleHelper.activeLocale(context) }
 
     DisposableEffect(context, lifecycleOwner) {
         val receiver = object : BroadcastReceiver() {
@@ -183,7 +197,10 @@ fun AtAGlanceBar(
     val alarmCd = stringResource(R.string.glance_alarm_cd)
     val batteryCd = stringResource(R.string.glance_battery_cd)
     val torchCd = stringResource(R.string.glance_torch_cd)
+    val searchCd = stringResource(R.string.search_button)
     val shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 1.5f), blurRadius = 6f)
+    val showDateHeadline = AtAGlanceSlot.Date in slots
+    val pillSlots = slots.filter { it != AtAGlanceSlot.Date }
 
     Column(
         modifier = modifier
@@ -191,65 +208,92 @@ fun AtAGlanceBar(
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = snapshot.dateText,
-            style = MaterialTheme.typography.headlineMedium.copy(
-                color = Color.White,
-                fontWeight = FontWeight.Medium,
-                shadow = shadow,
-            ),
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { openCalendar(context) }
-                .semantics { contentDescription = calendarCd }
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlancePill(
-                icon = if (snapshot.isCharging) LauncherIcons.BatteryCharging else LauncherIcons.Battery,
-                text = snapshot.batteryText,
-                contentDesc = batteryCd,
-                onClick = { openBatterySettings(context) },
+        if (showDateHeadline) {
+            Text(
+                text = snapshot.dateText,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                    shadow = shadow,
+                ),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { openCalendar(context) }
+                    .semantics { contentDescription = calendarCd }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
             )
-            snapshot.nextAlarm?.let { alarm ->
-                GlancePill(
-                    icon = LauncherIcons.Alarm,
-                    text = alarm,
-                    contentDesc = alarmCd,
-                    onClick = { openAlarms(context) },
-                )
-            }
-            if (torchAvailable) {
-                val bg = if (torchOn) MaterialTheme.colorScheme.primaryContainer else Color.Black.copy(alpha = 0.28f)
-                val fg = if (torchOn) MaterialTheme.colorScheme.onPrimaryContainer else Color.White
-                val border = if (torchOn) {
-                    BorderStroke(0.9.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
-                } else {
-                    BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = bg,
-                    contentColor = fg,
-                    border = border,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            torchController.toggle()
-                        },
-                ) {
-                    Icon(
-                        imageVector = LauncherIcons.Flashlight,
-                        contentDescription = torchCd,
-                        tint = fg,
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .size(16.dp),
-                    )
+        }
+        if (pillSlots.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pillSlots.forEach { slot ->
+                    when (slot) {
+                        AtAGlanceSlot.Date -> Unit
+                        AtAGlanceSlot.Battery -> GlancePill(
+                            icon = if (snapshot.isCharging) LauncherIcons.BatteryCharging else LauncherIcons.Battery,
+                            text = snapshot.batteryText,
+                            contentDesc = batteryCd,
+                            onClick = { openBatterySettings(context) },
+                        )
+                        AtAGlanceSlot.NextAlarm -> snapshot.nextAlarm?.let { alarm ->
+                            GlancePill(
+                                icon = LauncherIcons.Alarm,
+                                text = alarm,
+                                contentDesc = alarmCd,
+                                onClick = { openAlarms(context) },
+                            )
+                        }
+                        AtAGlanceSlot.Flashlight -> if (torchAvailable) {
+                            val bg = if (torchOn) MaterialTheme.colorScheme.primaryContainer else Color.Black.copy(alpha = 0.28f)
+                            val fg = if (torchOn) MaterialTheme.colorScheme.onPrimaryContainer else Color.White
+                            val border = if (torchOn) {
+                                BorderStroke(0.9.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                            } else {
+                                BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = bg,
+                                contentColor = fg,
+                                border = border,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        torchController.toggle()
+                                    },
+                            ) {
+                                Icon(
+                                    imageVector = LauncherIcons.Flashlight,
+                                    contentDescription = torchCd,
+                                    tint = fg,
+                                    modifier = Modifier
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        .size(16.dp),
+                                )
+                            }
+                        }
+                        AtAGlanceSlot.DigitalClock -> GlancePill(
+                            icon = LauncherIcons.Alarm,
+                            text = snapshot.timeText,
+                            contentDesc = alarmCd,
+                            onClick = { openAlarms(context) },
+                        )
+                        AtAGlanceSlot.DayProgress -> GlancePill(
+                            icon = LauncherIcons.Info,
+                            text = LocaleHelper.formatPercent(snapshot.dayProgressPct, locale),
+                            contentDesc = stringResource(R.string.glance_slot_day_progress),
+                            onClick = { openCalendar(context) },
+                        )
+                        AtAGlanceSlot.SearchShortcut -> GlancePill(
+                            icon = LauncherIcons.Search,
+                            text = stringResource(R.string.glance_slot_search_shortcut),
+                            contentDesc = searchCd,
+                            onClick = onOpenSearch,
+                        )
+                    }
                 }
             }
         }

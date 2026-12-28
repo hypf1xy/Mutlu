@@ -9,6 +9,7 @@ pub mod ranking;
 pub mod schema_v1;
 pub mod schema_v2;
 pub mod schema_v3;
+pub mod schema_v4;
 pub mod search;
 pub mod settings_search;
 pub mod storage;

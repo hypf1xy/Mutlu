@@ -490,6 +490,51 @@ const SETTINGS_CATALOG: &[SettingRecord] = &[
         keywords: "tek el|alt|hizalı|çekmece|one hand|bottom|drawer",
         tags: TAG_DRAWER | TAG_LAYOUT,
     },
+    SettingRecord {
+        id: "theme_studio.main",
+        route: SettingsRouteId::ThemeStudio,
+        title: "Tema Stüdyosu",
+        description: "Tema modu, vurgu paleti, yoğunluk, dock, animasyon ve klasör görünümünü canlı önizlemeyle düzenleyin.",
+        section: "Tema Stüdyosu",
+        keywords: "tema stüdyosu|theme studio|stüdyo|görünüm|palet|yoğunluk|dock|animasyon|canlı önizleme|density|preview|compact",
+        tags: TAG_THEME | TAG_COLOR | TAG_APPEARANCE | TAG_DOCK | TAG_MOTION,
+    },
+    SettingRecord {
+        id: "home.workspace_mode",
+        route: SettingsRouteId::HomeScreen,
+        title: "Çalışma modu (Çekmece / Yalnızca Ana Ekran)",
+        description: "Tüm uygulamaları ana ekran sayfalarına yerleştirin veya uygulama çekmecesini kullanın.",
+        section: "Ana Ekran",
+        keywords: "çalışma modu|workspace mode|home only|yalnızca ana ekran|çekmece|drawer|tüm uygulamalar|ios|no drawer",
+        tags: TAG_LAYOUT | TAG_DRAWER | TAG_PAGES,
+    },
+    SettingRecord {
+        id: "home.builtin_widgets",
+        route: SettingsRouteId::HomeScreen,
+        title: "Yerleşik çevrimdışı widgetlar",
+        description: "Saat, Takvim, Pil, Geri Sayım, Hızlı Not ve El Feneri widgetlarını sıfır izinle ekleyin.",
+        section: "Ana Ekran",
+        keywords: "yerleşik widget|builtin widget|çevrimdışı widget|saat|takvim|pil|geri sayım|countdown|hızlı not|quick note|el feneri|flashlight",
+        tags: TAG_GLANCE | TAG_TORCH | TAG_APPEARANCE,
+    },
+    SettingRecord {
+        id: "home.at_a_glance_slots",
+        route: SettingsRouteId::HomeScreen,
+        title: "At-a-Glance öğe sırası",
+        description: "Tarih, pil, sonraki alarm, el feneri, saat, gün ilerlemesi ve arama kısayollarını sıralayın.",
+        section: "Ana Ekran",
+        keywords: "at a glance|özet sırası|tarih|pil|alarm|fener|dijital saat|gün ilerlemesi|day progress|arama kısayolu|slot",
+        tags: TAG_GLANCE | TAG_TORCH | TAG_LAYOUT,
+    },
+    SettingRecord {
+        id: "general.language",
+        route: SettingsRouteId::ThemeStudio,
+        title: "Uygulama dili / Language",
+        description: "Sistem, English veya Türkçe dilini seçin.",
+        section: "Tema Stüdyosu",
+        keywords: "dil|language|türkçe|turkce|english|ingilizce|locale|sistem|çeviri|i18n",
+        tags: TAG_ABOUT | TAG_TEXT,
+    },
 ];
 
 fn tag_label(tag_idx: usize) -> &'static str {
@@ -1027,5 +1072,14 @@ mod tests {
                 .iter()
                 .any(|h| h.route == SettingsRouteId::Wallpaper)
         );
+    }
+
+    #[test]
+    fn phase2_settings_entries_are_discoverable() {
+        assert!(hit_ids("tema studyosu").contains(&"theme_studio.main".to_owned()));
+        assert!(hit_ids("workspace mode").contains(&"home.workspace_mode".to_owned()));
+        assert!(hit_ids("quick note").contains(&"home.builtin_widgets".to_owned()));
+        assert!(hit_ids("day progress").contains(&"home.at_a_glance_slots".to_owned()));
+        assert!(hit_ids("language").contains(&"general.language".to_owned()));
     }
 }
