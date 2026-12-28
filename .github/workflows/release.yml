@@ -1,0 +1,96 @@
+name: Signed Release (Template)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: "1.101.0"
+  NDK_VERSION: "30.0.16248370"
+  CARGO_NDK_VERSION: "4.1.2"
+  CARGO_BUILD_WARNINGS: "deny"
+
+jobs:
+  release-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: core
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Android SDK packages
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.1" \
+            "build-tools;37.0.0" \
+            "ndk;${NDK_VERSION}"
+          NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          test -d "${NDK_HOME}/toolchains/llvm/prebuilt"
+          echo "ANDROID_NDK_HOME=${NDK_HOME}" >> "${GITHUB_ENV}"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
+      - name: Verify signing secrets are configured
+        env:
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set +x
+          if [[ -z "${KS_B64}" || -z "${KS_PASS}" || -z "${KEY_ALIAS}" || -z "${KEY_PASS}" ]]; then
+            echo "ERROR: Set RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, and RELEASE_KEY_PASSWORD in GitHub Secrets." >&2
+            exit 1
+          fi
+      - name: Decode temporary keystore
+        env:
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set +x
+          printf "%s" "${KS_B64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
+          chmod 600 "${RUNNER_TEMP}/release.jks"
+      - name: Build signed release APK & bundle
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          chmod +x scripts/build-rust.sh scripts/release-report.sh gradlew
+          ./gradlew :app:assembleRelease :app:bundleRelease -PrustReleaseAbis=arm64-v8a
+      - name: Verify APK size, permissions, and 16 KB ELF alignment
+        run: ./scripts/release-report.sh app/build/outputs/apk/release/app-release.apk
+      - name: Generate SHA-256 checksums
+        run: |
+          cd app/build/outputs/apk/release
+          sha256sum app-release.apk > SHA256SUMS.txt
+      - name: Remove temporary keystore
+        if: always()
+        run: |
+          if command -v shred >/dev/null 2>&1 && [[ -f "${RUNNER_TEMP}/release.jks" ]]; then
+            shred -u "${RUNNER_TEMP}/release.jks"
+          else
+            rm -f "${RUNNER_TEMP}/release.jks"
+          fi
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutlu-release-apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/SHA256SUMS.txt
+            app/build/outputs/bundle/release/app-release.aab
