@@ -59,6 +59,15 @@ internal class LayoutDragController(
             return
         }
         val entry = uiState.value.draggingDrawerApp ?: return
+        dropDrawerAppDirectly(entry, targetPos)
+    }
+
+    fun dropDrawerAppDirectly(entry: AppCatalogEntry, targetPos: GridPos) {
+        if (isLayoutLocked()) {
+            uiState.update { it.copy(draggingDrawerApp = null) }
+            showStatus(context.getString(R.string.layout_locked_hint))
+            return
+        }
         val currentState = uiState.value.state ?: return
         val clamped = clampGridDropPos(
             pos = targetPos,

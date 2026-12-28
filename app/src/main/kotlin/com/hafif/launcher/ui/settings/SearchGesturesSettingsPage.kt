@@ -2,7 +2,10 @@ package com.hafif.launcher.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -13,9 +16,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.LauncherSettings
+import com.hafif.launcher.platform.AnimationPreset
 import com.hafif.launcher.platform.GestureAction
 import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.LauncherUiState
+import kotlin.math.roundToInt
 
 @Composable
 internal fun SearchSettingsPage(
@@ -54,6 +59,7 @@ internal fun SearchSettingsPage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GesturesSettingsPage(
     uiState: LauncherUiState,
@@ -66,11 +72,44 @@ internal fun GesturesSettingsPage(
         uiState.doubleTapAction == GestureAction.Drawer ||
         uiState.swipeDownAction == GestureAction.Drawer ||
         uiState.swipeUpAction == GestureAction.Drawer ||
+        uiState.swipeDownLeftAction == GestureAction.Drawer ||
+        uiState.swipeDownRightAction == GestureAction.Drawer ||
         uiState.doubleTapAction == GestureAction.Search ||
         uiState.swipeDownAction == GestureAction.Search ||
         uiState.swipeUpAction == GestureAction.Search
 
     SettingsPageScaffold(stringResource(R.string.settings_gestures), onBack) {
+        SettingsGroupCard {
+            MotionLivePreviewBar(uiState = uiState)
+            Text(
+                text = stringResource(R.string.pref_animation_preset),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    AnimationPreset.Snappy to R.string.anim_snappy,
+                    AnimationPreset.Fluid to R.string.anim_fluid,
+                    AnimationPreset.Minimal to R.string.anim_minimal,
+                    AnimationPreset.Reduced to R.string.anim_reduced,
+                ).forEach { (preset, resId) ->
+                    FilterChip(
+                        selected = uiState.animationPreset == preset,
+                        onClick = { stateHolder.setAnimationPreset(preset) },
+                        label = { Text(stringResource(resId)) },
+                    )
+                }
+            }
+            if (uiState.animationPreset != AnimationPreset.Reduced) {
+                SliderPref(
+                    labelFor = { stringResource(R.string.pref_animation_speed, it) },
+                    value = uiState.animationSpeedPercent.toFloat(),
+                    range = 50f..150f,
+                    steps = 9,
+                    onCommitted = { v -> stateHolder.setAnimationSpeedPercent(v.roundToInt()) },
+                )
+            }
+        }
         SettingsGroupCard {
             HighlightableTarget("gestures.double_tap", highlightedId, highlightNonce) {
                 GestureSelectorRow(
@@ -80,12 +119,31 @@ internal fun GesturesSettingsPage(
                 )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            HighlightableTarget("gestures.swipe_down", highlightedId, highlightNonce) {
+            SwitchPref(
+                label = stringResource(R.string.pref_split_swipe_down),
+                checked = uiState.splitSwipeDownEnabled,
+                onCheckedChange = stateHolder::setSplitSwipeDownEnabled,
+            )
+            if (uiState.splitSwipeDownEnabled) {
                 GestureSelectorRow(
-                    title = stringResource(R.string.pref_gesture_swipe_down),
-                    selected = uiState.swipeDownAction,
-                    onSelect = stateHolder::setSwipeDownAction,
+                    title = stringResource(R.string.pref_gesture_swipe_down_left),
+                    selected = uiState.swipeDownLeftAction,
+                    onSelect = stateHolder::setSwipeDownLeftAction,
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                GestureSelectorRow(
+                    title = stringResource(R.string.pref_gesture_swipe_down_right),
+                    selected = uiState.swipeDownRightAction,
+                    onSelect = stateHolder::setSwipeDownRightAction,
+                )
+            } else {
+                HighlightableTarget("gestures.swipe_down", highlightedId, highlightNonce) {
+                    GestureSelectorRow(
+                        title = stringResource(R.string.pref_gesture_swipe_down),
+                        selected = uiState.swipeDownAction,
+                        onSelect = stateHolder::setSwipeDownAction,
+                    )
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             HighlightableTarget("gestures.swipe_up", highlightedId, highlightNonce) {
@@ -94,6 +152,13 @@ internal fun GesturesSettingsPage(
                     selected = uiState.swipeUpAction,
                     onSelect = stateHolder::setSwipeUpAction,
                 )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            OutlinedButton(onClick = {
+                stateHolder.setSettingsOpen(false)
+                stateHolder.setControlPanelOpen(true)
+            }) {
+                Text(stringResource(R.string.control_panel_open_editor))
             }
             if (!drawerReachable) {
                 Text(

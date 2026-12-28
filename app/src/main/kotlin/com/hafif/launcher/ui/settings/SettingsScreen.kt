@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.collectLatest
 private sealed interface SettingsRoute {
     data object Home : SettingsRoute
     data object HomeScreen : SettingsRoute
+    data object Folders : SettingsRoute
     data object Wallpaper : SettingsRoute
     data object Drawer : SettingsRoute
     data object Icons : SettingsRoute
@@ -163,6 +164,7 @@ fun SettingsScreen(
                         )
                         listOf(
                             SettingsRoute.HomeScreen to R.string.settings_home,
+                            SettingsRoute.Folders to R.string.settings_folders_nav,
                             SettingsRoute.Drawer to R.string.settings_drawer,
                             SettingsRoute.Icons to R.string.settings_icons,
                             SettingsRoute.Search to R.string.settings_search,
@@ -292,8 +294,17 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onPrimaryContainer,
                                             title = stringResource(R.string.settings_home),
                                             subtitle = stringResource(R.string.settings_home_sub),
-                                            shape = expressiveGroupShape(0, 4),
+                                            shape = expressiveGroupShape(0, 5),
                                             onClick = { backStack.add(SettingsRoute.HomeScreen) },
+                                        )
+                                        SettingsCategoryRow(
+                                            icon = LauncherIcons.Folder,
+                                            badgeBg = MaterialTheme.colorScheme.secondaryContainer,
+                                            badgeFg = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            title = stringResource(R.string.settings_folders_nav),
+                                            subtitle = stringResource(R.string.settings_folders_sub),
+                                            shape = expressiveGroupShape(1, 5),
+                                            onClick = { backStack.add(SettingsRoute.Folders) },
                                         )
                                         SettingsCategoryRow(
                                             icon = LauncherIcons.Wallpaper,
@@ -301,7 +312,7 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onTertiaryContainer,
                                             title = stringResource(R.string.settings_wallpaper),
                                             subtitle = stringResource(R.string.settings_wallpaper_sub),
-                                            shape = expressiveGroupShape(1, 4),
+                                            shape = expressiveGroupShape(2, 5),
                                             onClick = { backStack.add(SettingsRoute.Wallpaper) },
                                         )
                                         SettingsCategoryRow(
@@ -310,7 +321,7 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onSecondaryContainer,
                                             title = stringResource(R.string.settings_drawer),
                                             subtitle = stringResource(R.string.settings_drawer_sub),
-                                            shape = expressiveGroupShape(2, 4),
+                                            shape = expressiveGroupShape(3, 5),
                                             onClick = { backStack.add(SettingsRoute.Drawer) },
                                         )
                                         SettingsCategoryRow(
@@ -319,7 +330,7 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onTertiaryContainer,
                                             title = stringResource(R.string.settings_icons),
                                             subtitle = stringResource(R.string.settings_icons_sub),
-                                            shape = expressiveGroupShape(3, 4),
+                                            shape = expressiveGroupShape(4, 5),
                                             onClick = { backStack.add(SettingsRoute.Icons) },
                                         )
                                     }
@@ -350,8 +361,17 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onTertiaryContainer,
                                             title = stringResource(R.string.settings_backup),
                                             subtitle = stringResource(R.string.settings_backup_sub),
-                                            shape = expressiveGroupShape(0, 2),
+                                            shape = expressiveGroupShape(0, 3),
                                             onClick = { backStack.add(SettingsRoute.Backup) },
+                                        )
+                                        SettingsCategoryRow(
+                                            icon = LauncherIcons.Home,
+                                            badgeBg = MaterialTheme.colorScheme.secondaryContainer,
+                                            badgeFg = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            title = stringResource(R.string.settings_restart_launcher),
+                                            subtitle = stringResource(R.string.settings_restart_launcher_sub),
+                                            shape = expressiveGroupShape(1, 3),
+                                            onClick = stateHolder::triggerRestartLauncher,
                                         )
                                         SettingsCategoryRow(
                                             icon = LauncherIcons.Info,
@@ -359,7 +379,7 @@ fun SettingsScreen(
                                             badgeFg = MaterialTheme.colorScheme.onSurfaceVariant,
                                             title = stringResource(R.string.settings_about),
                                             subtitle = stringResource(R.string.settings_about_sub),
-                                            shape = expressiveGroupShape(1, 2),
+                                            shape = expressiveGroupShape(2, 3),
                                             onClick = { backStack.add(SettingsRoute.About) },
                                         )
                                     }
@@ -376,6 +396,20 @@ fun SettingsScreen(
                                 highlightNonce = highlightNonce,
                                 onBack = popBack,
                             )
+                        }
+
+                        entry<SettingsRoute.Folders> {
+                            SettingsPageScaffold(stringResource(R.string.settings_folders_nav), popBack) {
+                                FolderLivePreviewCard(settings = settings, uiState = uiState)
+                                SettingsGroupCard {
+                                    SwitchPref(
+                                        label = stringResource(R.string.pref_show_folder_chrome),
+                                        checked = uiState.showFolderChromeInOpen,
+                                        onCheckedChange = stateHolder::setShowFolderChromeInOpen,
+                                    )
+                                    FolderSettingsSection(settings = settings, stateHolder = stateHolder)
+                                }
+                            }
                         }
 
                         entry<SettingsRoute.Wallpaper> {

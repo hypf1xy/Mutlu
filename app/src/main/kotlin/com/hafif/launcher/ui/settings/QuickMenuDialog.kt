@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.AppCatalogEntry
@@ -63,6 +64,8 @@ import com.hafif.launcher.ui.ContextMenuTarget
 import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.RenameTarget
 import com.hafif.launcher.ui.components.LauncherIcons
+import com.hafif.launcher.ui.theme.LocalLauncherDensity
+import com.hafif.launcher.ui.theme.LocalMotionProfile
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -93,10 +96,14 @@ fun QuickMenuDialog(
         swipeUpMap[e.key.stableId]?.let { tk -> appsByKey[tk.stableId]?.displayLabel }
     }
 
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(target) {
-        progress.snapTo(0f)
-        progress.animateTo(1f, animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f))
+    val motion = LocalMotionProfile.current
+    val densitySpec = LocalLauncherDensity.current
+    val progress = remember { Animatable(if (motion.reduced) 1f else 0f) }
+    LaunchedEffect(target, motion) {
+        progress.snapTo(if (motion.reduced) 1f else 0f)
+        if (!motion.reduced) {
+            progress.animateTo(1f, animationSpec = motion.springSpec(dampingMultiplier = 0.94f, stiffnessMultiplier = 1.25f))
+        }
     }
 
     val density = LocalDensity.current
@@ -106,14 +113,14 @@ fun QuickMenuDialog(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val rootW = with(density) { maxWidth.toPx() }
         val rootH = with(density) { maxHeight.toPx() }
-        val marginPx = with(density) { 12.dp.toPx() }
-        val gapPx = with(density) { 10.dp.toPx() }
-        val topSafePx = with(density) { 42.dp.toPx() }
-        val botSafePx = with(density) { 36.dp.toPx() }
+        val marginPx = with(density) { 10.dp.toPx() }
+        val gapPx = with(density) { 8.dp.toPx() }
+        val topSafePx = with(density) { 40.dp.toPx() }
+        val botSafePx = with(density) { 32.dp.toPx() }
 
         val anchor = target.anchor
-        val mw = menuSize.width.toFloat().takeIf { it > 0f } ?: with(density) { 248.dp.toPx() }
-        val mh = menuSize.height.toFloat().takeIf { it > 0f } ?: with(density) { 300.dp.toPx() }
+        val mw = menuSize.width.toFloat().takeIf { it > 0f } ?: with(density) { densitySpec.menuMinWidthDp.dp.toPx() }
+        val mh = menuSize.height.toFloat().takeIf { it > 0f } ?: with(density) { 248.dp.toPx() }
 
         val showAbove = if (anchor != null) {
             val spaceBelow = rootH - botSafePx - anchor.bottom
@@ -148,7 +155,7 @@ fun QuickMenuDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = progress.value }
-                .background(Color.Black.copy(alpha = 0.42f))
+                .background(Color.Black.copy(alpha = 0.30f))
                 .clickable(
                     interactionSource = dismissInteraction,
                     indication = null,
@@ -157,27 +164,19 @@ fun QuickMenuDialog(
         )
 
         Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(densitySpec.menuCornerRadiusDp.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = 18.dp,
-            border = BorderStroke(
-                0.85.dp,
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                    ),
-                ),
-            ),
+            tonalElevation = 4.dp,
+            shadowElevation = 10.dp,
             modifier = Modifier
                 .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-                .widthIn(min = 224.dp, max = 276.dp)
-                .heightIn(max = 460.dp)
+                .widthIn(min = densitySpec.menuMinWidthDp.dp, max = densitySpec.menuMaxWidthDp.dp)
+                .heightIn(max = 400.dp)
                 .onSizeChanged { menuSize = it }
                 .graphicsLayer {
                     val p = progress.value
-                    val sc = 0.88f + 0.12f * p
+                    val sc = if (motion.reduced) 1f else (0.90f + 0.10f * p)
                     scaleX = sc
                     scaleY = sc
                     alpha = p.coerceIn(0f, 1f)
@@ -187,18 +186,21 @@ fun QuickMenuDialog(
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 6.dp),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 6.dp),
+                        .padding(horizontal = densitySpec.menuRowHorizontalPaddingDp.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     if (entry?.isArchived == true) {
@@ -512,29 +514,33 @@ private fun MenuRow(
     isDanger: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val densitySpec = LocalLauncherDensity.current
     val contentTint = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val iconTint = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 42.dp)
+            .heightIn(min = 36.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 5.dp),
+            .padding(
+                horizontal = densitySpec.menuRowHorizontalPaddingDp.dp,
+                vertical = (densitySpec.menuRowVerticalPaddingDp - 1f).coerceAtLeast(5f).dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(densitySpec.menuIconSizeDp.dp),
             )
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = densitySpec.menuFontSizeSp.sp),
                 color = contentTint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -542,7 +548,7 @@ private fun MenuRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

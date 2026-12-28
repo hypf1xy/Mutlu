@@ -16,8 +16,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.hafif.launcher.R
 import com.hafif.launcher.bridge.LauncherState
+import com.hafif.launcher.platform.AnimationPreset
 import com.hafif.launcher.platform.DockStyle
 import com.hafif.launcher.platform.PageTransitionEffect
+import com.hafif.launcher.platform.UiDensityScale
 import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.LauncherUiState
 import kotlin.math.roundToInt
@@ -43,6 +45,33 @@ internal fun HomeSettingsPage(
     val emptyPages = (0 until pageCount).filter { it !in occupiedPages }
 
     SettingsPageScaffold(stringResource(R.string.settings_home), onBack) {
+        HomeDockLivePreview(settings = settings, uiState = uiState)
+        SettingsGroupCard {
+            Text(
+                text = stringResource(R.string.pref_density_scale),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    UiDensityScale.Compact to R.string.density_compact,
+                    UiDensityScale.Balanced to R.string.density_balanced,
+                    UiDensityScale.Default to R.string.density_default,
+                ).forEach { (scale, resId) ->
+                    FilterChip(
+                        selected = uiState.uiDensityScale == scale,
+                        onClick = { stateHolder.setUiDensityScale(scale) },
+                        label = { Text(stringResource(resId)) },
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            SwitchPref(
+                label = stringResource(R.string.pref_hide_all_labels),
+                checked = uiState.hideAllLabels,
+                onCheckedChange = stateHolder::setHideAllLabels,
+            )
+        }
         SettingsGroupCard {
             HighlightableTarget("home.columns", highlightedId, highlightNonce) {
                 SliderPref(
@@ -208,6 +237,8 @@ internal fun HomeSettingsPage(
                         listOf(
                             DockStyle.Glass to R.string.dock_glass,
                             DockStyle.Dark to R.string.dock_dark,
+                            DockStyle.Transparent to R.string.dock_transparent,
+                            DockStyle.Pill to R.string.dock_pill,
                             DockStyle.Hidden to R.string.dock_hidden,
                         ).forEach { (style, resId) ->
                             FilterChip(
@@ -217,8 +248,45 @@ internal fun HomeSettingsPage(
                             )
                         }
                     }
+                    if (uiState.dockStyle != DockStyle.Hidden) {
+                        SliderPref(
+                            labelFor = { stringResource(R.string.pref_dock_alpha, it) },
+                            value = uiState.dockAlphaPercent.toFloat(),
+                            range = 0f..100f,
+                            steps = 19,
+                            onCommitted = { v -> stateHolder.setDockAlphaPercent(v.roundToInt()) },
+                        )
+                        SliderPref(
+                            labelFor = { stringResource(R.string.pref_dock_bottom_offset, it) },
+                            value = uiState.dockBottomOffsetDp.toFloat(),
+                            range = 0f..32f,
+                            steps = 15,
+                            onCommitted = { v -> stateHolder.setDockBottomOffsetDp(v.roundToInt()) },
+                        )
+                    }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Text(
+                text = stringResource(R.string.pref_mini_shells_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            SwitchPref(
+                label = stringResource(R.string.pref_in_launcher_island),
+                checked = uiState.inLauncherIslandEnabled,
+                onCheckedChange = stateHolder::setInLauncherIslandEnabled,
+            )
+            SwitchPref(
+                label = stringResource(R.string.pref_in_launcher_assistive),
+                checked = uiState.inLauncherAssistiveEnabled,
+                onCheckedChange = stateHolder::setInLauncherAssistiveEnabled,
+            )
+            SwitchPref(
+                label = stringResource(R.string.pref_in_launcher_bubble),
+                checked = uiState.inLauncherBubbleEnabled,
+                onCheckedChange = stateHolder::setInLauncherBubbleEnabled,
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             HighlightableTarget("home.wallpaper_dim", highlightedId, highlightNonce) {
                 SliderPref(

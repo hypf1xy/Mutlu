@@ -58,6 +58,8 @@ import com.hafif.launcher.bridge.FolderItem
 import com.hafif.launcher.cache.IconCache
 import com.hafif.launcher.platform.LauncherAppsManager
 import com.hafif.launcher.platform.LoadedIconPack
+import com.hafif.launcher.ui.theme.LocalLauncherDensity
+import com.hafif.launcher.ui.theme.LocalMotionProfile
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,6 +69,9 @@ data class IconStyleState(
     val styleSignature: String = "",
     val activePack: LoadedIconPack? = null,
     val scalePercent: Int = 100,
+    val themedIcons: Boolean = false,
+    val adaptiveNormalizeIcons: Boolean = true,
+    val hideAllLabels: Boolean = false,
 )
 
 val LocalIconStyle = compositionLocalOf { IconStyleState() }
@@ -80,20 +85,26 @@ val LocalNotificationBadgeState = compositionLocalOf { NotificationBadgeState() 
 
 @Composable
 internal fun rememberPressScaleAnimatable(interactionSource: MutableInteractionSource): Animatable<Float, *> {
+    val motion = LocalMotionProfile.current
     val pressScale = remember { Animatable(1f) }
-    LaunchedEffect(interactionSource) {
+    LaunchedEffect(interactionSource, motion) {
         interactionSource.interactions.collect { interaction ->
             when (interaction) {
                 is PressInteraction.Press -> pressScale.animateTo(
-                    targetValue = 0.90f,
-                    animationSpec = spring(dampingRatio = 0.58f, stiffness = 700f),
+                    targetValue = motion.scaleAmount,
+                    animationSpec = if (motion.reduced) {
+                        spring(dampingRatio = 1f, stiffness = 10_000f)
+                    } else {
+                        motion.springSpec(dampingMultiplier = 0.72f, stiffnessMultiplier = 1.4f)
+                    },
                 )
                 is PressInteraction.Release, is PressInteraction.Cancel -> pressScale.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
+                    animationSpec = if (motion.reduced) {
+                        spring(dampingRatio = 1f, stiffness = 10_000f)
+                    } else {
+                        motion.springSpec(dampingMultiplier = 0.8f, stiffnessMultiplier = 1.0f)
+                    },
                 )
             }
         }
@@ -182,8 +193,11 @@ fun AppIconTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val scaleFactor = (LocalIconStyle.current.scalePercent.coerceIn(75, 125)) / 100f
+    val iconStyle = LocalIconStyle.current
+    val densitySpec = LocalLauncherDensity.current
+    val scaleFactor = (iconStyle.scalePercent.coerceIn(75, 125) / 100f) * densitySpec.iconScaleMultiplier
     val actualSize = iconSize * scaleFactor
+    val effectiveShowLabel = showLabel && !iconStyle.hideAllLabels
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressScale = rememberPressScaleAnimatable(interactionSource)
@@ -234,7 +248,10 @@ fun AppIconTile(
                     Modifier
                 },
             )
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(
+                horizontal = densitySpec.homeCellPaddingHorizontalDp.dp,
+                vertical = densitySpec.homeCellPaddingVerticalDp.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -320,14 +337,14 @@ fun AppIconTile(
                 }
             }
         }
-        if (showLabel) {
+        if (effectiveShowLabel) {
             Text(
                 text = entry.displayLabel,
                 style = labelStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 3.dp),
             )
         }
     }

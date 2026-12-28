@@ -3,12 +3,65 @@ package com.hafif.launcher.platform
 import android.content.Context
 import androidx.core.content.edit
 
-enum class GestureAction { None, Search, Drawer, Notifications, LockScreen, Flashlight }
+enum class GestureAction { None, Search, Drawer, Notifications, ControlPanel, LockScreen, Flashlight }
 enum class PageTransitionEffect { Standard, Depth, Scale }
-enum class DockStyle { Glass, Dark, Hidden }
+enum class DockStyle { Glass, Dark, Transparent, Pill, Hidden }
+enum class UiDensityScale(val scale: Float, val percent: Int) {
+    Compact(0.85f, 85),
+    Balanced(0.92f, 92),
+    Default(1.0f, 100),
+}
+enum class AnimationPreset { Snappy, Fluid, Minimal, Reduced }
 enum class AccentPalette { Blue, Teal, Emerald, Amber, Rose, Violet, Slate }
 enum class ThemedIconColor { Auto, Blue, Emerald, Amber, Rose, Violet, Mono }
 enum class NotificationBadgeMode { Off, Dot, Count }
+
+val DEFAULT_CONTROL_PANEL_TILES: List<String> = listOf(
+    "torch",
+    "wifi",
+    "bluetooth",
+    "sound",
+    "dnd",
+    "display",
+    "settings",
+    "lock",
+    "search",
+    "restart",
+)
+
+val ALL_CONTROL_PANEL_TILES: List<String> = listOf(
+    "torch",
+    "wifi",
+    "bluetooth",
+    "sound",
+    "dnd",
+    "display",
+    "battery",
+    "settings",
+    "notifications",
+    "lock",
+    "search",
+    "drawer",
+    "restart",
+)
+
+internal fun parseStringListCsv(raw: String?, allowed: Set<String>? = null): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    val seen = LinkedHashSet<String>()
+    raw.split(",").forEach { token ->
+        val clean = token.trim()
+        if (clean.isNotEmpty() && (allowed == null || clean in allowed)) {
+            seen.add(clean)
+        }
+    }
+    return seen.toList()
+}
+
+internal fun encodeStringListCsv(items: List<String>): String = items
+    .map { it.replace(",", "").replace("\n", "").replace("\t", "").trim() }
+    .filter { it.isNotEmpty() }
+    .distinct()
+    .joinToString(",")
 
 data class DrawerTag(
     val id: String,
@@ -28,12 +81,32 @@ class UiPreferences(context: Context) {
         set(value) { prefs.edit { putString("double_tap_action", value.name) } }
 
     var swipeDownAction: GestureAction
-        get() = readGesture("swipe_down_action", GestureAction.Search)
+        get() = readGesture("swipe_down_action", GestureAction.Notifications)
         set(value) { prefs.edit { putString("swipe_down_action", value.name) } }
 
     var swipeUpAction: GestureAction
         get() = readGesture("swipe_up_action", GestureAction.Drawer)
         set(value) { prefs.edit { putString("swipe_up_action", value.name) } }
+
+    var splitSwipeDownEnabled: Boolean
+        get() = prefs.getBoolean("split_swipe_down_enabled", true)
+        set(value) { prefs.edit { putBoolean("split_swipe_down_enabled", value) } }
+
+    var swipeDownLeftAction: GestureAction
+        get() = readGesture("swipe_down_left_action", GestureAction.Notifications)
+        set(value) { prefs.edit { putString("swipe_down_left_action", value.name) } }
+
+    var swipeDownRightAction: GestureAction
+        get() = readGesture("swipe_down_right_action", GestureAction.ControlPanel)
+        set(value) { prefs.edit { putString("swipe_down_right_action", value.name) } }
+
+    var swipeLeftAction: GestureAction
+        get() = readGesture("swipe_left_action", GestureAction.None)
+        set(value) { prefs.edit { putString("swipe_left_action", value.name) } }
+
+    var swipeRightAction: GestureAction
+        get() = readGesture("swipe_right_action", GestureAction.None)
+        set(value) { prefs.edit { putString("swipe_right_action", value.name) } }
 
     var gesturesV2Migrated: Boolean
         get() = prefs.getBoolean("gestures_v2_migrated", false)
@@ -90,6 +163,8 @@ class UiPreferences(context: Context) {
     var dockStyle: DockStyle
         get() = when (prefs.getString("dock_style", "glass")) {
             "dark" -> DockStyle.Dark
+            "transparent" -> DockStyle.Transparent
+            "pill" -> DockStyle.Pill
             "hidden" -> DockStyle.Hidden
             else -> DockStyle.Glass
         }
@@ -97,10 +172,79 @@ class UiPreferences(context: Context) {
             val raw = when (value) {
                 DockStyle.Glass -> "glass"
                 DockStyle.Dark -> "dark"
+                DockStyle.Transparent -> "transparent"
+                DockStyle.Pill -> "pill"
                 DockStyle.Hidden -> "hidden"
             }
             prefs.edit { putString("dock_style", raw) }
         }
+
+    var dockAlphaPercent: Int
+        get() = prefs.getInt("dock_alpha_percent", 55).coerceIn(0, 100)
+        set(value) { prefs.edit { putInt("dock_alpha_percent", value.coerceIn(0, 100)) } }
+
+    var dockBottomOffsetDp: Int
+        get() = prefs.getInt("dock_bottom_offset_dp", 6).coerceIn(0, 32)
+        set(value) { prefs.edit { putInt("dock_bottom_offset_dp", value.coerceIn(0, 32)) } }
+
+    var uiDensityScale: UiDensityScale
+        get() = UiDensityScale.entries.firstOrNull {
+            it.name.equals(prefs.getString("ui_density_scale", UiDensityScale.Compact.name), ignoreCase = true)
+        } ?: UiDensityScale.Compact
+        set(value) { prefs.edit { putString("ui_density_scale", value.name) } }
+
+    var showFolderChromeInOpen: Boolean
+        get() = prefs.getBoolean("show_folder_chrome_in_open", false)
+        set(value) { prefs.edit { putBoolean("show_folder_chrome_in_open", value) } }
+
+    var hideAllLabels: Boolean
+        get() = prefs.getBoolean("hide_all_labels", false)
+        set(value) { prefs.edit { putBoolean("hide_all_labels", value) } }
+
+    var animationPreset: AnimationPreset
+        get() = AnimationPreset.entries.firstOrNull {
+            it.name.equals(prefs.getString("animation_preset", AnimationPreset.Fluid.name), ignoreCase = true)
+        } ?: AnimationPreset.Fluid
+        set(value) { prefs.edit { putString("animation_preset", value.name) } }
+
+    var animationSpeedPercent: Int
+        get() = prefs.getInt("animation_speed_percent", 100).coerceIn(50, 150)
+        set(value) { prefs.edit { putInt("animation_speed_percent", value.coerceIn(50, 150)) } }
+
+    var adaptiveNormalizeIcons: Boolean
+        get() = prefs.getBoolean("adaptive_normalize_icons", true)
+        set(value) { prefs.edit { putBoolean("adaptive_normalize_icons", value) } }
+
+    var controlPanelTiles: List<String>
+        get() = parseStringListCsv(
+            prefs.getString("control_panel_tiles", null),
+            ALL_CONTROL_PANEL_TILES.toSet(),
+        ).ifEmpty { DEFAULT_CONTROL_PANEL_TILES }
+        set(value) { prefs.edit { putString("control_panel_tiles", encodeStringListCsv(value)) } }
+
+    var controlPanelApps: List<String>
+        get() = parseStringListCsv(prefs.getString("control_panel_apps", null))
+        set(value) { prefs.edit { putString("control_panel_apps", encodeStringListCsv(value)) } }
+
+    var inLauncherIslandEnabled: Boolean
+        get() = prefs.getBoolean("in_launcher_island_enabled", false)
+        set(value) { prefs.edit { putBoolean("in_launcher_island_enabled", value) } }
+
+    var inLauncherAssistiveEnabled: Boolean
+        get() = prefs.getBoolean("in_launcher_assistive_enabled", false)
+        set(value) { prefs.edit { putBoolean("in_launcher_assistive_enabled", value) } }
+
+    var inLauncherBubbleEnabled: Boolean
+        get() = prefs.getBoolean("in_launcher_bubble_enabled", false)
+        set(value) { prefs.edit { putBoolean("in_launcher_bubble_enabled", value) } }
+
+    var assistiveTouchEdgeRight: Boolean
+        get() = prefs.getBoolean("assistive_touch_edge_right", true)
+        set(value) { prefs.edit { putBoolean("assistive_touch_edge_right", value) } }
+
+    var assistiveTouchYFractionPercent: Int
+        get() = prefs.getInt("assistive_touch_y_fraction_pct", 55).coerceIn(12, 85)
+        set(value) { prefs.edit { putInt("assistive_touch_y_fraction_pct", value.coerceIn(12, 85)) } }
 
     var showHomeSearchBar: Boolean
         get() = prefs.getBoolean("show_home_search_bar", true)
@@ -228,13 +372,21 @@ internal fun decodeUiPrefsBackupText(blob: String): List<UiPrefEntry> {
     val allowedBool = setOf(
         "show_at_a_glance", "gestures_v2_migrated", "show_drawer_suggested",
         "show_drawer_recent", "drawer_bottom_aligned", "show_home_search_bar", "themed_over_pack",
+        "show_folder_chrome_in_open", "hide_all_labels", "adaptive_normalize_icons",
+        "split_swipe_down_enabled", "in_launcher_island_enabled",
+        "in_launcher_assistive_enabled", "in_launcher_bubble_enabled", "assistive_touch_edge_right",
     )
     val allowedInt = setOf(
         "drawer_columns", "drawer_row_spacing_dp", "drawer_label_size_sp", "wallpaper_dim_percent",
+        "dock_alpha_percent", "dock_bottom_offset_dp", "animation_speed_percent",
+        "assistive_touch_y_fraction_pct",
     )
     val allowedStr = setOf(
-        "double_tap_action", "swipe_down_action", "swipe_up_action", "page_transition_effect",
-        "dock_style", "accent_palette", "themed_icon_color", "drawer_tags_v1", "drawer_tag_map_v1", "notification_badge_mode",
+        "double_tap_action", "swipe_down_action", "swipe_up_action",
+        "swipe_down_left_action", "swipe_down_right_action", "swipe_left_action", "swipe_right_action",
+        "page_transition_effect", "dock_style", "ui_density_scale", "animation_preset",
+        "accent_palette", "themed_icon_color", "drawer_tags_v1", "drawer_tag_map_v1",
+        "notification_badge_mode", "control_panel_tiles", "control_panel_apps",
     )
     val out = ArrayList<UiPrefEntry>()
     blob.lineSequence().forEach { line ->

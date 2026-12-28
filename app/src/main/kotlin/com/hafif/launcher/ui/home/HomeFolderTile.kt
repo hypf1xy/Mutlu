@@ -100,6 +100,8 @@ import com.hafif.launcher.ui.components.LocalIconStyle
 import com.hafif.launcher.ui.components.rememberAppIconBitmap
 import com.hafif.launcher.ui.components.rememberPressScaleAnimatable
 import com.hafif.launcher.ui.components.swipeUpGesture
+import com.hafif.launcher.ui.theme.LocalLauncherDensity
+import com.hafif.launcher.ui.theme.LocalMotionProfile
 import java.text.Collator
 import java.util.Locale
 import kotlin.math.min
@@ -357,7 +359,18 @@ fun FolderIconTile(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+internal fun shouldShowOpenFolderChrome(
+    showFolderChromeInOpen: Boolean,
+    studioOpen: Boolean,
+    manageAppsOpen: Boolean,
+): Boolean = showFolderChromeInOpen || studioOpen || manageAppsOpen
+
+internal fun resolveFolderOpenLabelsVisible(
+    folderShowLabelsInOpen: Boolean?,
+    hideAllLabels: Boolean,
+): Boolean = (folderShowLabelsInOpen ?: true) && !hideAllLabels
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun FolderModalDialog(
     folder: FolderItem,
@@ -367,6 +380,8 @@ fun FolderModalDialog(
     usageByKey: Map<String, Double>,
     iconCache: IconCache,
     appsManager: LauncherAppsManager,
+    showChromeInOpen: Boolean = false,
+    hideAllLabels: Boolean = false,
     onDismiss: () -> Unit,
     onRenameClick: () -> Unit,
     onToggleCover: () -> Unit,
@@ -377,12 +392,14 @@ fun FolderModalDialog(
     onAppLongClick: (AppCatalogEntry) -> Unit,
 ) {
     val defaults = LocalFolderDefaults.current
+    val motion = LocalMotionProfile.current
+    val densitySpec = LocalLauncherDensity.current
     val effectiveColumns = if (folder.openColumns.toInt() in 3..5) {
         folder.openColumns.toInt()
     } else {
         defaults.openColumns.coerceIn(3, 5)
     }
-    val showLabels = folder.showLabelsInOpen ?: true
+    val showLabels = resolveFolderOpenLabelsVisible(folder.showLabelsInOpen, hideAllLabels || LocalIconStyle.current.hideAllLabels)
     val rawEntries = folder.apps.mapNotNull { appsByKey[it.stableId] }
     val sortedEntries = remember(rawEntries, folder.sortMode, usageByKey) {
         sortFolderEntries(rawEntries, folder.sortMode, usageByKey)
@@ -390,13 +407,14 @@ fun FolderModalDialog(
 
     var studioOpen by remember(folder.id) { mutableStateOf(false) }
     var manageAppsOpen by remember(folder.id) { mutableStateOf(false) }
+    val showHeaderChrome = shouldShowOpenFolderChrome(showChromeInOpen, studioOpen, manageAppsOpen)
     val searchState = rememberTextFieldState()
     var filterQuery by remember(folder.id) { mutableStateOf("") }
     LaunchedEffect(folder.id) {
         snapshotFlow { searchState.text.toString() }.collectLatest { filterQuery = it.trim() }
     }
-    val displayedEntries = remember(sortedEntries, filterQuery) {
-        if (filterQuery.isEmpty()) {
+    val displayedEntries = remember(sortedEntries, filterQuery, showHeaderChrome) {
+        if (filterQuery.isEmpty() || !showHeaderChrome) {
             sortedEntries
         } else {
             val low = filterQuery.lowercase(Locale.forLanguageTag("tr-TR"))
@@ -406,9 +424,11 @@ fun FolderModalDialog(
 
     val progress = remember { Animatable(0f) }
     var modalSize by remember { mutableStateOf(IntSize.Zero) }
-    LaunchedEffect(folder.id) {
-        progress.snapTo(0f)
-        progress.animateTo(1f, animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f))
+    LaunchedEffect(folder.id, motion) {
+        progress.snapTo(if (motion.reduced) 1f else 0f)
+        if (!motion.reduced) {
+            progress.animateTo(1f, animationSpec = motion.springSpec(dampingMultiplier = 0.94f, stiffnessMultiplier = 0.92f))
+        }
     }
 
     val modalAlpha = (folder.bgAlphaPercent.toInt().coerceIn(22, 100)) / 100f
@@ -437,68 +457,80 @@ fun FolderModalDialog(
             )
 
             Surface(
-                shape = RoundedCornerShape(30.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = modalBg,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 18.dp,
                 border = BorderStroke(
                     0.9.dp,
                     Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.06f)),
+                        listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f)),
                     ),
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 28.dp)
-                    .heightIn(max = 580.dp)
+                    .padding(horizontal = 24.dp, vertical = 28.dp)
+                    .heightIn(max = 560.dp)
                     .graphicsLayer {
                         val p = progress.value
-                        val sc = 0.28f + 0.72f * p
+                        val sc = if (motion.reduced) 1f else (0.34f + 0.66f * p)
                         scaleX = sc
                         scaleY = sc
-                        translationX = startDx * (1f - p)
-                        translationY = startDy * (1f - p)
+                        translationX = if (motion.reduced) 0f else startDx * (1f - p)
+                        translationY = if (motion.reduced) 0f else startDy * (1f - p)
                         alpha = (p * 1.4f).coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin.Center
-                    },
+                    }
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                        onLongClick = {
+                            if (!studioOpen && !manageAppsOpen) {
+                                studioOpen = true
+                            }
+                        },
+                    ),
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = folder.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { manageAppsOpen = !manageAppsOpen; studioOpen = false }, modifier = Modifier.size(38.dp)) {
-                            Text("+", style = MaterialTheme.typography.titleLarge)
-                        }
-                        IconButton(onClick = { studioOpen = !studioOpen; manageAppsOpen = false }, modifier = Modifier.size(38.dp)) {
-                            Icon(
-                                imageVector = LauncherIcons.Palette,
-                                contentDescription = stringResource(R.string.folder_studio_title),
-                                tint = if (studioOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
+                Column(modifier = Modifier.padding(densitySpec.folderPaddingDp.dp)) {
+                    if (showHeaderChrome) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = folder.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { manageAppsOpen = !manageAppsOpen; studioOpen = false }, modifier = Modifier.size(34.dp)) {
+                                Text("+", style = MaterialTheme.typography.titleMedium)
+                            }
+                            IconButton(onClick = { studioOpen = !studioOpen; manageAppsOpen = false }, modifier = Modifier.size(34.dp)) {
+                                Icon(
+                                    imageVector = LauncherIcons.Palette,
+                                    contentDescription = stringResource(R.string.folder_studio_title),
+                                    tint = if (studioOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            IconButton(onClick = onRenameClick, modifier = Modifier.size(34.dp)) {
+                                Icon(
+                                    imageVector = LauncherIcons.Edit,
+                                    contentDescription = stringResource(R.string.menu_rename),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            FilterChip(
+                                selected = folder.coverMode,
+                                onClick = onToggleCover,
+                                label = { Text(stringResource(R.string.folder_cover_active), maxLines = 1) },
                             )
                         }
-                        IconButton(onClick = onRenameClick, modifier = Modifier.size(38.dp)) {
-                            Icon(
-                                imageVector = LauncherIcons.Edit,
-                                contentDescription = stringResource(R.string.menu_rename),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        FilterChip(
-                            selected = folder.coverMode,
-                            onClick = onToggleCover,
-                            label = { Text(stringResource(R.string.folder_cover_active), maxLines = 1) },
-                        )
                     }
 
                     when {
@@ -515,7 +547,7 @@ fun FolderModalDialog(
                             onDone = { manageAppsOpen = false },
                         )
                         else -> {
-                            if (sortedEntries.size >= 6) {
+                            if (showHeaderChrome && sortedEntries.size >= 6) {
                                 OutlinedTextField(
                                     state = searchState,
                                     lineLimits = TextFieldLineLimits.SingleLine,
@@ -526,13 +558,13 @@ fun FolderModalDialog(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     },
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                 )
                             }
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(effectiveColumns),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(densitySpec.folderIconSpacingDp.dp),
+                                verticalArrangement = Arrangement.spacedBy((densitySpec.folderIconSpacingDp + 4f).dp),
                             ) {
                                 items(displayedEntries, key = { it.key.stableId }) { entry ->
                                     AppIconTile(

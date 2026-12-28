@@ -91,10 +91,15 @@ import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.LauncherUiState
 import com.hafif.launcher.ui.components.AppIconTile
 import com.hafif.launcher.ui.components.LauncherIcons
+import com.hafif.launcher.ui.components.LocalIconStyle
 import com.hafif.launcher.ui.shouldStartDrawerDrag
+import com.hafif.launcher.ui.theme.LocalLauncherDensity
+import com.hafif.launcher.ui.theme.LocalMotionProfile
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TURKISH_RAIL = "ABCÇDEFGHIİJKLMNOÖPRSŞTUÜVYZ#"
 
@@ -126,6 +131,11 @@ fun AppDrawerSheet(
     drawerProgressProvider: () -> Float = { 1f },
     onPullDelta: (Float) -> Unit = {},
     onPullSettle: (Float) -> Unit = {},
+    isLiveDragging: Boolean = false,
+    onLiveDragStart: (com.hafif.launcher.bridge.AppCatalogEntry, Offset) -> Unit = { _, _ -> },
+    onLiveDragMove: (Offset) -> Unit = {},
+    onLiveDragEnd: () -> Unit = {},
+    onLiveDragCancel: () -> Unit = {},
 ) {
     val queryState = rememberTextFieldState(initialText = uiState.drawerSearchQuery)
     val isSearching = uiState.drawerSearchQuery.isNotBlank()
@@ -156,11 +166,14 @@ fun AppDrawerSheet(
     val suggested = if (!isSearching && selectedTagId == null && uiState.showDrawerSuggested) uiState.topApps else emptyList()
     val recent = if (!isSearching && selectedTagId == null && uiState.showDrawerRecent) uiState.recentApps else emptyList()
     val showDots = (uiState.state?.settings?.notificationDots == true) && uiState.notificationAccessGranted
-    val showLabels = uiState.state?.settings?.showDrawerLabels ?: true
-    val labelSizeSp = uiState.drawerLabelSizeSp.toFloat()
+    val densitySpec = LocalLauncherDensity.current
+    val motion = LocalMotionProfile.current
+    val iconStyle = LocalIconStyle.current
+    val showLabels = (uiState.state?.settings?.showDrawerLabels ?: true) && !uiState.hideAllLabels && !iconStyle.hideAllLabels
+    val labelSizeSp = (uiState.drawerLabelSizeSp * densitySpec.factor.coerceAtLeast(0.88f))
 
     val gridState = rememberLazyGridState()
-    val cacheWindow = remember { LazyLayoutCacheWindow(ahead = 120.dp, behind = 60.dp) }
+    val cacheWindow = remember { LazyLayoutCacheWindow(ahead = 240.dp, behind = 120.dp) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val hostView = LocalView.current
@@ -171,8 +184,29 @@ fun AppDrawerSheet(
     var newTagDialogOpen by remember { mutableStateOf(false) }
     val drawerAnchors = remember { HashMap<String, AnchorRect>() }
 
-    LaunchedEffect(uiState.drawerOpen) {
-        if (!uiState.drawerOpen) {
+    // Prewarm first screen + 1 ahead icons on IO when drawer opens for silky 120 Hz fling.
+    LaunchedEffect(uiState.drawerOpen, iconStyle.styleSignature, tagFilteredApps.size) {
+        if (!uiState.drawerOpen) return@LaunchedEffect
+        val toWarm = tagFilteredApps.take(36)
+        val sig = iconStyle.styleSignature.ifEmpty { "e${iconStyle.epoch}" }
+        val pack = iconStyle.activePack
+        withContext(Dispatchers.IO) {
+            for (entry in toWarm) {
+                val cacheKey = "${entry.key.stableId}@${entry.lastUpdateTimeMs}:${if (entry.isArchived) 1 else 0}:$sig"
+                if (iconCache.getFromMemory(cacheKey) == null) {
+                    iconCache.loadOrRender(
+                        cacheKey = cacheKey,
+                        isArchived = entry.isArchived,
+                        systemLoader = { appsManager.loadIconDrawable(entry.key) },
+                        packLoader = { pack?.loadIconForApp(entry.key) },
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.drawerOpen, isLiveDragging) {
+        if (!uiState.drawerOpen && !isLiveDragging) {
             queryState.clearText()
             stateHolder.updateDrawerSearchQuery("")
         }
@@ -488,11 +522,11 @@ fun AppDrawerSheet(
                             bottom = 28.dp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(uiState.drawerRowSpacingDp.dp),
+                        verticalArrangement = Arrangement.spacedBy((uiState.drawerRowSpacingDp * densitySpec.drawerRowSpacingFactor).dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (suggested.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                            item(key = "hdr_suggested", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                                 Text(
                                     text = stringResource(R.string.drawer_suggested),
                                     style = MaterialTheme.typography.labelMedium,
@@ -500,7 +534,7 @@ fun AppDrawerSheet(
                                     modifier = Modifier.padding(start = 8.dp, bottom = 2.dp),
                                 )
                             }
-                            item(span = { GridItemSpan(maxLineSpan) }, contentType = "suggested") {
+                            item(key = "row_suggested", span = { GridItemSpan(maxLineSpan) }, contentType = "suggested") {
                                 Column {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -531,7 +565,7 @@ fun AppDrawerSheet(
                         }
 
                         if (recent.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                            item(key = "hdr_recent", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                                 Text(
                                     text = stringResource(R.string.drawer_recent),
                                     style = MaterialTheme.typography.labelMedium,
@@ -539,7 +573,7 @@ fun AppDrawerSheet(
                                     modifier = Modifier.padding(start = 8.dp, bottom = 2.dp),
                                 )
                             }
-                            item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
+                            item(key = "row_recent", span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                                 Column {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -571,6 +605,10 @@ fun AppDrawerSheet(
 
                         items(visibleList, key = { it.key.stableId }, contentType = { "app" }) { entry ->
                             val curEntry by rememberUpdatedState(entry)
+                            val curOnStart by rememberUpdatedState(onLiveDragStart)
+                            val curOnMove by rememberUpdatedState(onLiveDragMove)
+                            val curOnEnd by rememberUpdatedState(onLiveDragEnd)
+                            val curOnCancel by rememberUpdatedState(onLiveDragCancel)
                             Box(
                                 modifier = Modifier
                                     .onGloballyPositioned { coords ->
@@ -591,20 +629,29 @@ fun AppDrawerSheet(
                                     .pointerInput(entry.key.stableId) {
                                         var totalDrag = Offset.Zero
                                         var dragStarted = false
+                                        var startRootOffset = Offset.Zero
                                         detectDragGesturesAfterLongPress(
-                                            onDragStart = {
+                                            onDragStart = { startLocal ->
                                                 totalDrag = Offset.Zero
                                                 dragStarted = false
+                                                val anchor = drawerAnchors[curEntry.key.stableId]
+                                                startRootOffset = if (anchor != null) {
+                                                    Offset(anchor.left + startLocal.x, anchor.top + startLocal.y)
+                                                } else {
+                                                    startLocal
+                                                }
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             },
                                             onDrag = { change, dragAmount ->
                                                 totalDrag += dragAmount
+                                                val rootPt = startRootOffset + totalDrag
                                                 if (!dragStarted && shouldStartDrawerDrag(totalDrag.getDistance(), drawerDragSlopPx)) {
                                                     dragStarted = true
                                                     change.consume()
-                                                    stateHolder.startDraggingDrawerApp(curEntry)
+                                                    curOnStart(curEntry, rootPt)
                                                 } else if (dragStarted) {
                                                     change.consume()
+                                                    curOnMove(rootPt)
                                                 }
                                             },
                                             onDragEnd = {
@@ -615,11 +662,16 @@ fun AppDrawerSheet(
                                                             drawerAnchors[curEntry.key.stableId],
                                                         ),
                                                     )
+                                                } else {
+                                                    curOnEnd()
                                                 }
                                                 dragStarted = false
                                                 totalDrag = Offset.Zero
                                             },
                                             onDragCancel = {
+                                                if (dragStarted) {
+                                                    curOnCancel()
+                                                }
                                                 dragStarted = false
                                                 totalDrag = Offset.Zero
                                             },
@@ -631,6 +683,7 @@ fun AppDrawerSheet(
                                     entry = entry,
                                     iconCache = iconCache,
                                     appsManager = appsManager,
+                                    iconSize = densitySpec.drawerIconSizeDp.dp,
                                     showLabel = showLabels,
                                     labelSizeSp = labelSizeSp,
                                     onWallpaper = false,

@@ -40,7 +40,9 @@ import com.hafif.launcher.bridge.WidgetSlot
 import com.hafif.launcher.cache.IconCache
 import com.hafif.launcher.cache.IconRenderConfig
 import com.hafif.launcher.platform.AccentPalette
+import com.hafif.launcher.platform.AnimationPreset
 import com.hafif.launcher.platform.AppShortcutItem
+import com.hafif.launcher.platform.DEFAULT_CONTROL_PANEL_TILES
 import com.hafif.launcher.platform.DockStyle
 import com.hafif.launcher.platform.DrawerTag
 import com.hafif.launcher.platform.GestureAction
@@ -56,7 +58,9 @@ import com.hafif.launcher.platform.PageTransitionEffect
 import com.hafif.launcher.platform.PrivateSpaceState
 import com.hafif.launcher.platform.ThemedIconColor
 import com.hafif.launcher.platform.TorchController
+import com.hafif.launcher.platform.UiDensityScale
 import com.hafif.launcher.platform.UiPreferences
+import com.hafif.launcher.platform.restartLauncher
 import com.hafif.launcher.platform.WidgetProviderOption
 import com.hafif.launcher.ui.theme.themedIconColors
 import java.io.File
@@ -157,8 +161,16 @@ data class LauncherUiState(
     val installedIconPacks: List<InstalledIconPack> = emptyList(),
     val showAtAGlance: Boolean = true,
     val doubleTapAction: GestureAction = GestureAction.None,
-    val swipeDownAction: GestureAction = GestureAction.Search,
+    val swipeDownAction: GestureAction = GestureAction.Notifications,
     val swipeUpAction: GestureAction = GestureAction.Drawer,
+    val splitSwipeDownEnabled: Boolean = true,
+    val swipeDownLeftAction: GestureAction = GestureAction.Notifications,
+    val swipeDownRightAction: GestureAction = GestureAction.ControlPanel,
+    val swipeLeftAction: GestureAction = GestureAction.None,
+    val swipeRightAction: GestureAction = GestureAction.None,
+    val controlPanelOpen: Boolean = false,
+    val controlPanelTiles: List<String> = DEFAULT_CONTROL_PANEL_TILES,
+    val controlPanelApps: List<String> = emptyList(),
     val drawerColumns: Int = 0,
     val showDrawerSuggested: Boolean = true,
     val showDrawerRecent: Boolean = true,
@@ -174,6 +186,19 @@ data class LauncherUiState(
     val drawerLabelSizeSp: Int = 12,
     val pageTransitionEffect: PageTransitionEffect = PageTransitionEffect.Standard,
     val dockStyle: DockStyle = DockStyle.Glass,
+    val dockAlphaPercent: Int = 55,
+    val dockBottomOffsetDp: Int = 6,
+    val uiDensityScale: UiDensityScale = UiDensityScale.Compact,
+    val showFolderChromeInOpen: Boolean = false,
+    val hideAllLabels: Boolean = false,
+    val animationPreset: AnimationPreset = AnimationPreset.Fluid,
+    val animationSpeedPercent: Int = 100,
+    val adaptiveNormalizeIcons: Boolean = true,
+    val inLauncherIslandEnabled: Boolean = false,
+    val inLauncherAssistiveEnabled: Boolean = false,
+    val inLauncherBubbleEnabled: Boolean = false,
+    val assistiveTouchEdgeRight: Boolean = true,
+    val assistiveTouchYFractionPercent: Int = 55,
     val showHomeSearchBar: Boolean = true,
     val wallpaperDimPercent: Int = 0,
     val accentPalette: AccentPalette = AccentPalette.Blue,
@@ -216,6 +241,13 @@ class LauncherStateHolder(
             doubleTapAction = uiPrefs.doubleTapAction,
             swipeDownAction = uiPrefs.swipeDownAction,
             swipeUpAction = uiPrefs.swipeUpAction,
+            splitSwipeDownEnabled = uiPrefs.splitSwipeDownEnabled,
+            swipeDownLeftAction = uiPrefs.swipeDownLeftAction,
+            swipeDownRightAction = uiPrefs.swipeDownRightAction,
+            swipeLeftAction = uiPrefs.swipeLeftAction,
+            swipeRightAction = uiPrefs.swipeRightAction,
+            controlPanelTiles = uiPrefs.controlPanelTiles,
+            controlPanelApps = uiPrefs.controlPanelApps,
             drawerColumns = uiPrefs.drawerColumns,
             showDrawerSuggested = uiPrefs.showDrawerSuggested,
             showDrawerRecent = uiPrefs.showDrawerRecent,
@@ -226,6 +258,19 @@ class LauncherStateHolder(
             drawerLabelSizeSp = uiPrefs.drawerLabelSizeSp,
             pageTransitionEffect = uiPrefs.pageTransitionEffect,
             dockStyle = uiPrefs.dockStyle,
+            dockAlphaPercent = uiPrefs.dockAlphaPercent,
+            dockBottomOffsetDp = uiPrefs.dockBottomOffsetDp,
+            uiDensityScale = uiPrefs.uiDensityScale,
+            showFolderChromeInOpen = uiPrefs.showFolderChromeInOpen,
+            hideAllLabels = uiPrefs.hideAllLabels,
+            animationPreset = uiPrefs.animationPreset,
+            animationSpeedPercent = uiPrefs.animationSpeedPercent,
+            adaptiveNormalizeIcons = uiPrefs.adaptiveNormalizeIcons,
+            inLauncherIslandEnabled = uiPrefs.inLauncherIslandEnabled,
+            inLauncherAssistiveEnabled = uiPrefs.inLauncherAssistiveEnabled,
+            inLauncherBubbleEnabled = uiPrefs.inLauncherBubbleEnabled,
+            assistiveTouchEdgeRight = uiPrefs.assistiveTouchEdgeRight,
+            assistiveTouchYFractionPercent = uiPrefs.assistiveTouchYFractionPercent,
             showHomeSearchBar = uiPrefs.showHomeSearchBar,
             wallpaperDimPercent = uiPrefs.wallpaperDimPercent,
             accentPalette = uiPrefs.accentPalette,
@@ -350,6 +395,7 @@ class LauncherStateHolder(
         palette: AccentPalette = _uiState.value.accentPalette,
         themedColor: ThemedIconColor = _uiState.value.themedIconColor,
         themedOverPack: Boolean = _uiState.value.themedOverPack,
+        adaptiveNormalize: Boolean = _uiState.value.adaptiveNormalizeIcons,
     ): IconRenderConfig {
         val dark = isDarkThemeActive(settings.themeMode)
         val dynamicPair = if (settings.useDynamicColor) resolveDynamicThemedPair(dark) else null
@@ -360,6 +406,7 @@ class LauncherStateHolder(
             themedOverPack = themedOverPack,
             themedBgColor = bg,
             themedFgColor = fg,
+            adaptiveNormalizeIcons = adaptiveNormalize,
             iconPackPkg = settings.iconPackPackage,
         )
     }
@@ -688,6 +735,7 @@ class LauncherStateHolder(
         palette: AccentPalette = _uiState.value.accentPalette,
         themedColor: ThemedIconColor = _uiState.value.themedIconColor,
         themedOverPack: Boolean = _uiState.value.themedOverPack,
+        adaptiveNormalize: Boolean = _uiState.value.adaptiveNormalizeIcons,
     ) {
         val targetState = _uiState.value.state ?: return
         scope.launch {
@@ -698,6 +746,7 @@ class LauncherStateHolder(
                     palette = palette,
                     themedColor = themedColor,
                     themedOverPack = themedOverPack,
+                    adaptiveNormalize = adaptiveNormalize,
                 )
                 iconCache.updateStyle(renderCfg, pack)
                 pack to renderCfg
@@ -874,6 +923,117 @@ class LauncherStateHolder(
         _uiState.update { it.copy(swipeUpAction = action) }
     }
 
+    fun setSplitSwipeDownEnabled(enabled: Boolean) {
+        uiPrefs.splitSwipeDownEnabled = enabled
+        _uiState.update { it.copy(splitSwipeDownEnabled = enabled) }
+    }
+
+    fun setSwipeDownLeftAction(action: GestureAction) {
+        uiPrefs.swipeDownLeftAction = action
+        _uiState.update { it.copy(swipeDownLeftAction = action) }
+    }
+
+    fun setSwipeDownRightAction(action: GestureAction) {
+        uiPrefs.swipeDownRightAction = action
+        _uiState.update { it.copy(swipeDownRightAction = action) }
+    }
+
+    fun setSwipeLeftAction(action: GestureAction) {
+        uiPrefs.swipeLeftAction = action
+        _uiState.update { it.copy(swipeLeftAction = action) }
+    }
+
+    fun setSwipeRightAction(action: GestureAction) {
+        uiPrefs.swipeRightAction = action
+        _uiState.update { it.copy(swipeRightAction = action) }
+    }
+
+    fun setControlPanelOpen(open: Boolean) {
+        _uiState.update { it.copy(controlPanelOpen = open, workspaceMenuOpen = if (open) false else it.workspaceMenuOpen) }
+    }
+
+    fun setControlPanelTiles(tiles: List<String>) {
+        val cleaned = tiles.distinct()
+        uiPrefs.controlPanelTiles = cleaned
+        _uiState.update { it.copy(controlPanelTiles = cleaned) }
+    }
+
+    fun setControlPanelApps(apps: List<String>) {
+        val cleaned = apps.distinct()
+        uiPrefs.controlPanelApps = cleaned
+        _uiState.update { it.copy(controlPanelApps = cleaned) }
+    }
+
+    fun setDockAlphaPercent(percent: Int) {
+        val safe = percent.coerceIn(0, 100)
+        uiPrefs.dockAlphaPercent = safe
+        _uiState.update { it.copy(dockAlphaPercent = safe) }
+    }
+
+    fun setDockBottomOffsetDp(offsetDp: Int) {
+        val safe = offsetDp.coerceIn(0, 32)
+        uiPrefs.dockBottomOffsetDp = safe
+        _uiState.update { it.copy(dockBottomOffsetDp = safe) }
+    }
+
+    fun setUiDensityScale(scale: UiDensityScale) {
+        uiPrefs.uiDensityScale = scale
+        _uiState.update { it.copy(uiDensityScale = scale) }
+    }
+
+    fun setShowFolderChromeInOpen(show: Boolean) {
+        uiPrefs.showFolderChromeInOpen = show
+        _uiState.update { it.copy(showFolderChromeInOpen = show) }
+    }
+
+    fun setHideAllLabels(hide: Boolean) {
+        uiPrefs.hideAllLabels = hide
+        _uiState.update { it.copy(hideAllLabels = hide) }
+    }
+
+    fun setAnimationPreset(preset: AnimationPreset) {
+        uiPrefs.animationPreset = preset
+        _uiState.update { it.copy(animationPreset = preset) }
+    }
+
+    fun setAnimationSpeedPercent(percent: Int) {
+        val safe = percent.coerceIn(50, 150)
+        uiPrefs.animationSpeedPercent = safe
+        _uiState.update { it.copy(animationSpeedPercent = safe) }
+    }
+
+    fun setAdaptiveNormalizeIcons(enabled: Boolean) {
+        uiPrefs.adaptiveNormalizeIcons = enabled
+        _uiState.update { it.copy(adaptiveNormalizeIcons = enabled) }
+        refreshIconStyleOnly(adaptiveNormalize = enabled)
+    }
+
+    fun setInLauncherIslandEnabled(enabled: Boolean) {
+        uiPrefs.inLauncherIslandEnabled = enabled
+        _uiState.update { it.copy(inLauncherIslandEnabled = enabled) }
+    }
+
+    fun setInLauncherAssistiveEnabled(enabled: Boolean) {
+        uiPrefs.inLauncherAssistiveEnabled = enabled
+        _uiState.update { it.copy(inLauncherAssistiveEnabled = enabled) }
+    }
+
+    fun setInLauncherBubbleEnabled(enabled: Boolean) {
+        uiPrefs.inLauncherBubbleEnabled = enabled
+        _uiState.update { it.copy(inLauncherBubbleEnabled = enabled) }
+    }
+
+    fun setAssistiveTouchPosition(edgeRight: Boolean, yFractionPercent: Int) {
+        val safeY = yFractionPercent.coerceIn(12, 85)
+        uiPrefs.assistiveTouchEdgeRight = edgeRight
+        uiPrefs.assistiveTouchYFractionPercent = safeY
+        _uiState.update { it.copy(assistiveTouchEdgeRight = edgeRight, assistiveTouchYFractionPercent = safeY) }
+    }
+
+    fun triggerRestartLauncher() {
+        restartLauncher(context)
+    }
+
     fun setDrawerColumns(columns: Int) {
         uiPrefs.drawerColumns = columns
         _uiState.update { it.copy(drawerColumns = if (columns in 3..6) columns else 0) }
@@ -1012,7 +1172,23 @@ class LauncherStateHolder(
 
     fun onWorkspaceSwipeDown() = executeGesture(_uiState.value.swipeDownAction)
 
+    fun onWorkspaceSwipeDownSplit(isLeftHalf: Boolean) {
+        val st = _uiState.value
+        val action = if (st.splitSwipeDownEnabled) {
+            if (isLeftHalf) st.swipeDownLeftAction else st.swipeDownRightAction
+        } else {
+            st.swipeDownAction
+        }
+        executeGesture(action)
+    }
+
+    fun onWorkspaceSwipeLeft() = executeGesture(_uiState.value.swipeLeftAction)
+
+    fun onWorkspaceSwipeRight() = executeGesture(_uiState.value.swipeRightAction)
+
     fun onWorkspaceSwipeUp() = executeGesture(_uiState.value.swipeUpAction)
+
+    fun executeControlPanelAction(action: GestureAction) = executeGesture(action)
 
     @SuppressLint("WrongConstant")
     private fun executeGesture(action: GestureAction) {
@@ -1020,6 +1196,7 @@ class LauncherStateHolder(
             GestureAction.None -> Unit
             GestureAction.Search -> setSearchOpen(true)
             GestureAction.Drawer -> setDrawerOpen(true)
+            GestureAction.ControlPanel -> setControlPanelOpen(true)
             GestureAction.Notifications -> {
                 if (LockAccessibilityService.expandNotifications()) return
                 val expanded = runCatching {
@@ -1306,11 +1483,15 @@ class LauncherStateHolder(
         currentHomePage = page.coerceAtLeast(0)
     }
 
+    fun getCurrentHomePage(): Int = currentHomePage
+
     fun startDraggingHomeItem(item: HomeItem) = layoutDragController.startDraggingHomeItem(item)
 
     fun startDraggingDrawerApp(entry: AppCatalogEntry) = layoutDragController.startDraggingDrawerApp(entry)
 
     fun dropDraggingDrawerAppOnCell(targetPos: GridPos) = layoutDragController.dropDraggingDrawerAppOnCell(targetPos)
+
+    fun dropDrawerAppDirectly(entry: AppCatalogEntry, targetPos: GridPos) = layoutDragController.dropDrawerAppDirectly(entry, targetPos)
 
     fun cancelDragging() = layoutDragController.cancelDragging()
 

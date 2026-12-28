@@ -47,6 +47,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,6 +60,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hafif.launcher.bridge.AppCatalogEntry
+import com.hafif.launcher.bridge.GridPos
 import com.hafif.launcher.bridge.ThemeMode
 import com.hafif.launcher.di.AppContainer
 import com.hafif.launcher.platform.CrashRecorder
@@ -66,7 +69,9 @@ import com.hafif.launcher.platform.GestureAction
 import com.hafif.launcher.platform.NotificationDotService
 import com.hafif.launcher.platform.NotificationBadgeMode
 import com.hafif.launcher.platform.WidgetProviderOption
+import com.hafif.launcher.ui.AnchorRect
 import com.hafif.launcher.ui.LauncherStateHolder
+import com.hafif.launcher.ui.components.AppIconTile
 import com.hafif.launcher.ui.components.IconStyleState
 import com.hafif.launcher.ui.components.LocalIconStyle
 import com.hafif.launcher.ui.components.LocalNotificationBadgeState
@@ -74,12 +79,17 @@ import com.hafif.launcher.ui.components.NotificationBadgeState
 import com.hafif.launcher.ui.drawer.AppDrawerSheet
 import com.hafif.launcher.ui.home.WidgetPickerDialog
 import com.hafif.launcher.ui.home.WorkspaceScreen
+import com.hafif.launcher.ui.home.hitTestExternalDragCell
 import com.hafif.launcher.ui.search.SearchOverlay
 import com.hafif.launcher.ui.settings.QuickMenuDialog
 import com.hafif.launcher.ui.settings.RenameDialog
 import com.hafif.launcher.ui.settings.SettingsScreen
 import com.hafif.launcher.ui.settings.SwipeUpAppPickerDialog
 import com.hafif.launcher.ui.theme.LauncherTheme
+import com.hafif.launcher.ui.theme.LocalLauncherDensity
+import com.hafif.launcher.ui.theme.LocalMotionProfile
+import com.hafif.launcher.ui.theme.resolveDensitySpec
+import com.hafif.launcher.ui.theme.resolveMotionProfile
 import java.util.function.Consumer
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -249,10 +259,16 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
+            var liveDrawerDragApp by remember { mutableStateOf<AppCatalogEntry?>(null) }
+            var liveDrawerDragRootPos by remember { mutableStateOf<Offset?>(null) }
+            var workspaceGridBounds by remember { mutableStateOf<AnchorRect?>(null) }
+
             val hasOuterOverlay = !uiState.settingsOpen && (
-                uiState.renameTarget != null ||
+                liveDrawerDragApp != null ||
+                    uiState.renameTarget != null ||
                     uiState.swipeUpPickerSource != null ||
                     uiState.contextMenuTarget != null ||
+                    uiState.controlPanelOpen ||
                     uiState.widgetPickerOpen ||
                     uiState.workspaceMenuOpen ||
                     uiState.editingWidgetId != null ||
@@ -265,9 +281,14 @@ class MainActivity : ComponentActivity() {
 
             BackHandler(enabled = hasOuterOverlay) {
                 when {
+                    liveDrawerDragApp != null -> {
+                        liveDrawerDragApp = null
+                        liveDrawerDragRootPos = null
+                    }
                     uiState.renameTarget != null -> stateHolder.dismissRenameDialog()
                     uiState.swipeUpPickerSource != null -> stateHolder.dismissSwipeUpPicker()
                     uiState.contextMenuTarget != null -> stateHolder.closeContextMenu()
+                    uiState.controlPanelOpen -> stateHolder.setControlPanelOpen(false)
                     uiState.widgetPickerOpen -> stateHolder.closeWidgetPicker()
                     uiState.workspaceMenuOpen -> stateHolder.setWorkspaceMenuOpen(false)
                     uiState.editingWidgetId != null -> stateHolder.setEditingWidgetId(null)
@@ -290,7 +311,16 @@ class MainActivity : ComponentActivity() {
                 styleSignature = uiState.iconStyleSignature,
                 activePack = uiState.activeIconPack,
                 scalePercent = settings?.iconScalePercent?.toInt() ?: 100,
+                themedIcons = settings?.themedIcons ?: false,
+                adaptiveNormalizeIcons = uiState.adaptiveNormalizeIcons,
+                hideAllLabels = uiState.hideAllLabels,
             )
+            val motionProfile = remember(uiState.animationPreset, uiState.animationSpeedPercent) {
+                resolveMotionProfile(uiState.animationPreset, uiState.animationSpeedPercent)
+            }
+            val densitySpec = remember(uiState.uiDensityScale, uiState.dockBottomOffsetDp) {
+                resolveDensitySpec(uiState.uiDensityScale, uiState.dockBottomOffsetDp)
+            }
             var crossWindowBlurSupported by remember {
                 mutableStateOf(
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -321,17 +351,21 @@ class MainActivity : ComponentActivity() {
             val drawerProgress = remember { Animatable(if (uiState.drawerOpen) 1f else 0f) }
             var isDraggingDrawer by remember { mutableStateOf(false) }
 
-            LaunchedEffect(uiState.drawerOpen) {
+            LaunchedEffect(uiState.drawerOpen, motionProfile) {
                 if (isDraggingDrawer) return@LaunchedEffect
                 val target = if (uiState.drawerOpen) 1f else 0f
-                drawerProgress.animateTo(
-                    targetValue = target,
-                    animationSpec = if (uiState.drawerOpen) {
-                        spring(dampingRatio = 0.86f, stiffness = 420f)
-                    } else {
-                        spring(dampingRatio = 0.92f, stiffness = 500f)
-                    },
-                )
+                if (motionProfile.reduced) {
+                    drawerProgress.snapTo(target)
+                } else {
+                    drawerProgress.animateTo(
+                        targetValue = target,
+                        animationSpec = if (uiState.drawerOpen) {
+                            motionProfile.springSpec(dampingMultiplier = 1.0f, stiffnessMultiplier = 1.0f)
+                        } else {
+                            motionProfile.springSpec(dampingMultiplier = 1.06f, stiffnessMultiplier = 1.15f)
+                        },
+                    )
+                }
             }
 
             val onDrawerPullDelta: (Float) -> Unit = remember(drawerDragRangePx) {
@@ -403,10 +437,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            CompositionLocalProvider(LocalIconStyle provides iconStyle, LocalNotificationBadgeState provides NotificationBadgeState(
+            CompositionLocalProvider(
+                LocalIconStyle provides iconStyle,
+                LocalMotionProfile provides motionProfile,
+                LocalLauncherDensity provides densitySpec,
+                LocalNotificationBadgeState provides NotificationBadgeState(
                     showNumbers = uiState.notificationBadgeMode == NotificationBadgeMode.Count,
                     countsByPackage = activeNotifCounts,
-                )) {
+                ),
+            ) {
                 LauncherTheme(
                     themeMode = settings?.themeMode ?: ThemeMode.System,
                     useDynamicColor = settings?.useDynamicColor ?: true,
@@ -422,13 +461,17 @@ class MainActivity : ComponentActivity() {
                                 widgetHost = container.widgetHost,
                                 torchController = container.torchController,
                                 activeNotifPackages = activeNotifPackages,
+                                activeNotifCounts = activeNotifCounts,
+                                externalDragRootPos = liveDrawerDragRootPos,
+                                externalDragActive = liveDrawerDragApp != null,
+                                onGridBoundsChanged = { workspaceGridBounds = it },
                                 onRequestDefaultHome = {
                                     roleLauncher.launch(container.appsManager.createDefaultHomeIntent())
                                 },
                                 onDrawerPullDelta = onDrawerPullDelta,
                                 onDrawerPullSettle = onDrawerPullSettle,
                                 modifier = Modifier.graphicsLayer {
-                                    val p = maxOf(drawerProgress.value, searchProgressState.value)
+                                    val p = if (liveDrawerDragApp != null) 0f else maxOf(drawerProgress.value, searchProgressState.value)
                                     val sc = 1f - 0.06f * p
                                     scaleX = sc
                                     scaleY = sc
@@ -448,14 +491,20 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (uiState.drawerOpen || drawerVisible) {
+                        if (uiState.drawerOpen || drawerVisible || liveDrawerDragApp != null) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        val p = drawerProgress.value.coerceIn(0f, 1f)
-                                        translationY = (1f - p) * size.height * 0.85f
-                                        alpha = (p * 1.45f).coerceIn(0f, 1f)
+                                        if (liveDrawerDragApp != null) {
+                                            // Keep pointer stream host alive while visually hiding the drawer immediately.
+                                            alpha = 0f
+                                            translationY = size.height * 0.85f
+                                        } else {
+                                            val p = drawerProgress.value.coerceIn(0f, 1f)
+                                            translationY = (1f - p) * size.height * 0.85f
+                                            alpha = (p * 1.45f).coerceIn(0f, 1f)
+                                        }
                                     },
                             ) {
                                 AppDrawerSheet(
@@ -468,6 +517,69 @@ class MainActivity : ComponentActivity() {
                                     drawerProgressProvider = { drawerProgress.value },
                                     onPullDelta = onDrawerPullDelta,
                                     onPullSettle = onDrawerPullSettle,
+                                    isLiveDragging = liveDrawerDragApp != null,
+                                    onLiveDragStart = { entry, rootPt ->
+                                        liveDrawerDragApp = entry
+                                        liveDrawerDragRootPos = rootPt
+                                        stateHolder.setDrawerOpen(false)
+                                        scope.launch { drawerProgress.snapTo(0f) }
+                                    },
+                                    onLiveDragMove = { rootPt ->
+                                        liveDrawerDragRootPos = rootPt
+                                    },
+                                    onLiveDragEnd = {
+                                        val dragEntry = liveDrawerDragApp
+                                        val dropPt = liveDrawerDragRootPos
+                                        liveDrawerDragApp = null
+                                        liveDrawerDragRootPos = null
+                                        val gridCfg = uiState.state?.grid
+                                        if (dragEntry != null && dropPt != null && gridCfg != null) {
+                                            val (cell, _) = hitTestExternalDragCell(
+                                                rootPos = dropPt,
+                                                gridBounds = workspaceGridBounds,
+                                                cols = gridCfg.columns.toInt(),
+                                                rows = gridCfg.rows.toInt(),
+                                                edgePx = with(density) { 28.dp.toPx() },
+                                            )
+                                            if (cell != null) {
+                                                val targetPos = GridPos(
+                                                    page = stateHolder.getCurrentHomePage().toUShort(),
+                                                    col = cell.first.toUByte(),
+                                                    row = cell.second.toUByte(),
+                                                )
+                                                stateHolder.dropDrawerAppDirectly(dragEntry, targetPos)
+                                            }
+                                        }
+                                    },
+                                    onLiveDragCancel = {
+                                        liveDrawerDragApp = null
+                                        liveDrawerDragRootPos = null
+                                    },
+                                )
+                            }
+                        }
+
+                        val floatingApp = liveDrawerDragApp
+                        val floatingPos = liveDrawerDragRootPos
+                        if (floatingApp != null && floatingPos != null) {
+                            Box(
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        translationX = floatingPos.x - size.width * 0.5f
+                                        translationY = floatingPos.y - size.height * 0.5f
+                                        scaleX = 1.12f
+                                        scaleY = 1.12f
+                                        shadowElevation = 18f
+                                    },
+                            ) {
+                                AppIconTile(
+                                    entry = floatingApp,
+                                    iconCache = container.iconCache,
+                                    appsManager = container.appsManager,
+                                    showLabel = false,
+                                    interactive = false,
+                                    onClick = {},
+                                    onLongClick = {},
                                 )
                             }
                         }

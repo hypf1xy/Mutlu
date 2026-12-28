@@ -199,6 +199,7 @@ internal fun GestureSelectorRow(
                 GestureAction.Search to R.string.gesture_search,
                 GestureAction.Drawer to R.string.gesture_drawer,
                 GestureAction.Notifications to R.string.gesture_notifications,
+                GestureAction.ControlPanel to R.string.gesture_control_panel,
                 GestureAction.LockScreen to R.string.gesture_lock,
                 GestureAction.Flashlight to R.string.gesture_flashlight,
             ).forEach { (action, resId) ->

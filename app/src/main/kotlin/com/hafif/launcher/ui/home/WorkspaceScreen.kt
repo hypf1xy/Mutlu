@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -43,17 +44,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.hafif.launcher.R
+import com.hafif.launcher.bridge.GridPos
 import com.hafif.launcher.bridge.HomeItemKind
 import com.hafif.launcher.cache.IconCache
 import com.hafif.launcher.platform.GestureAction
@@ -66,8 +70,55 @@ import com.hafif.launcher.ui.ContextMenuTarget
 import com.hafif.launcher.ui.LauncherStateHolder
 import com.hafif.launcher.ui.LauncherUiState
 import com.hafif.launcher.ui.components.AtAGlanceBar
+import com.hafif.launcher.ui.components.InLauncherAssistiveTouch
+import com.hafif.launcher.ui.components.InLauncherDynamicIsland
+import com.hafif.launcher.ui.components.InLauncherNotificationBubble
+import com.hafif.launcher.ui.theme.LocalLauncherDensity
+import com.hafif.launcher.ui.theme.LocalMotionProfile
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+
+/** Classifies whether a downward swipe occurred on the left half of the home screen. */
+internal fun classifySplitSwipeDown(
+    startX: Float,
+    containerWidth: Float,
+    totalDx: Float,
+    totalDy: Float,
+    thresholdPx: Float = 48f,
+): Boolean? {
+    if (containerWidth <= 0f) return null
+    if (totalDy <= thresholdPx) return null
+    if (abs(totalDy) <= abs(totalDx) * 1.15f) return null
+    return startX < containerWidth * 0.5f
+}
+
+/** Pure helper mapping a root pointer position onto a grid cell + edge direction. */
+internal fun hitTestExternalDragCell(
+    rootPos: Offset,
+    gridBounds: AnchorRect?,
+    cols: Int,
+    rows: Int,
+    edgePx: Float,
+): Pair<Pair<Int, Int>?, Int> {
+    if (gridBounds == null || cols <= 0 || rows <= 0) return null to 0
+    val w = (gridBounds.right - gridBounds.left).coerceAtLeast(1f)
+    val h = (gridBounds.bottom - gridBounds.top).coerceAtLeast(1f)
+    val localX = rootPos.x - gridBounds.left
+    val localY = rootPos.y - gridBounds.top
+    if (localX < -24f || localX > w + 24f || localY < -24f || localY > h + 24f) {
+        return null to 0
+    }
+    val cellW = w / cols
+    val cellH = h / rows
+    val c = kotlin.math.floor(localX / cellW).toInt().coerceIn(0, cols - 1)
+    val r = kotlin.math.floor(localY / cellH).toInt().coerceIn(0, rows - 1)
+    val edgeDir = when {
+        localX < edgePx -> -1
+        localX > w - edgePx -> 1
+        else -> 0
+    }
+    return (c to r) to edgeDir
+}
 
 @Composable
 fun WorkspaceScreen(
@@ -78,6 +129,10 @@ fun WorkspaceScreen(
     widgetHost: LauncherWidgetHost,
     torchController: TorchController,
     activeNotifPackages: Set<String>,
+    activeNotifCounts: Map<String, Int> = emptyMap(),
+    externalDragRootPos: Offset? = null,
+    externalDragActive: Boolean = false,
+    onGridBoundsChanged: (AnchorRect) -> Unit = {},
     onRequestDefaultHome: () -> Unit,
     modifier: Modifier = Modifier,
     onDrawerPullDelta: (Float) -> Unit = {},
@@ -93,12 +148,19 @@ fun WorkspaceScreen(
     val haptics = LocalHapticFeedback.current
     val dragging = uiState.draggingHomeItem
     val draggingDrawerApp = uiState.draggingDrawerApp
-    val isDraggingAny = dragging != null || draggingDrawerApp != null
+    val isDraggingAny = dragging != null || draggingDrawerApp != null || externalDragActive
     val editingWidget = uiState.editingWidgetId?.let { id -> launcherState.homeItems.firstOrNull { it.id == id } }
     var directDragActive by remember { mutableStateOf(false) }
     val edgeScope = rememberCoroutineScope()
     val lastEdgeTurnMs = remember { mutableLongStateOf(0L) }
     val dockAnchors = remember { HashMap<Int, AnchorRect>() }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    val densitySpec = LocalLauncherDensity.current
+    val motion = LocalMotionProfile.current
+    val currentSplitEnabled by rememberUpdatedState(uiState.splitSwipeDownEnabled)
+    val currentSwipeDownLeft by rememberUpdatedState(uiState.swipeDownLeftAction)
+    val currentSwipeDownRight by rememberUpdatedState(uiState.swipeDownRightAction)
+    val currentRootWidth by rememberUpdatedState(rootSize.width.toFloat())
 
     LaunchedEffect(isDraggingAny) {
         if (!isDraggingAny) directDragActive = false
@@ -129,11 +191,15 @@ fun WorkspaceScreen(
     val pullMod = Modifier.pointerInput(Unit) {
         val velocityTracker = VelocityTracker()
         var totalDy = 0f
+        var totalDx = 0f
+        var startX = 0f
         var pullingDrawer = false
         var blockedByItemDrag = false
         detectVerticalDragGestures(
-            onDragStart = {
+            onDragStart = { startOffset ->
+                startX = startOffset.x
                 totalDy = 0f
+                totalDx = 0f
                 pullingDrawer = false
                 blockedByItemDrag = currentDraggingGlobal
                 velocityTracker.resetTracking()
@@ -144,6 +210,7 @@ fun WorkspaceScreen(
                     return@detectVerticalDragGestures
                 }
                 totalDy += dragAmount
+                totalDx += (change.position.x - change.previousPosition.x)
                 velocityTracker.addPosition(change.uptimeMillis, change.position)
                 if (!pullingDrawer && totalDy < -10f && currentSwipeUp == GestureAction.Drawer) {
                     pullingDrawer = true
@@ -159,17 +226,25 @@ fun WorkspaceScreen(
                         onDrawerPullSettle(velocityTracker.calculateVelocity().y)
                     } else if (totalDy < -48f && currentSwipeUp != GestureAction.Drawer) {
                         stateHolder.onWorkspaceSwipeUp()
-                    } else if (totalDy > 48f && currentSwipeDown != GestureAction.None) {
-                        stateHolder.onWorkspaceSwipeDown()
+                    } else if (totalDy > 48f) {
+                        val splitSide = classifySplitSwipeDown(startX, currentRootWidth, totalDx, totalDy, 48f)
+                        if (currentSplitEnabled && splitSide != null) {
+                            val chosen = if (splitSide) currentSwipeDownLeft else currentSwipeDownRight
+                            if (chosen != GestureAction.None) stateHolder.onWorkspaceSwipeDownSplit(splitSide)
+                        } else if (currentSwipeDown != GestureAction.None) {
+                            stateHolder.onWorkspaceSwipeDown()
+                        }
                     }
                 }
                 totalDy = 0f
+                totalDx = 0f
                 pullingDrawer = false
                 blockedByItemDrag = false
             },
             onDragCancel = {
                 if (pullingDrawer && !currentDraggingGlobal) onDrawerPullSettle(0f)
                 totalDy = 0f
+                totalDx = 0f
                 pullingDrawer = false
                 blockedByItemDrag = false
             },
@@ -183,7 +258,7 @@ fun WorkspaceScreen(
         iconShape = launcherState.settings.iconShape,
     )
     CompositionLocalProvider(LocalFolderDefaults provides folderDefaults) {
-        Box(modifier = modifier.fillMaxSize()) {
+        Box(modifier = modifier.fillMaxSize().onSizeChanged { rootSize = it }) {
             val baseDim = (uiState.wallpaperDimPercent.coerceIn(0, 60)) / 100f
             if (baseDim > 0.005f) {
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = baseDim)))
@@ -242,7 +317,16 @@ fun WorkspaceScreen(
                     }
 
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        if (uiState.showAtAGlance) {
+                        if (uiState.inLauncherIslandEnabled && !isDraggingAny && editingWidget == null) {
+                            InLauncherDynamicIsland(
+                                torchController = torchController,
+                                unreadCount = activeNotifCounts.values.sum(),
+                                onOpenControlPanel = { stateHolder.setControlPanelOpen(true) },
+                                onOpenSearch = { stateHolder.setSearchOpen(true) },
+                                onToggleTorch = { torchController.toggle() },
+                                modifier = Modifier.align(Alignment.Center).padding(bottom = 6.dp),
+                            )
+                        } else if (uiState.showAtAGlance) {
                             AtAGlanceBar(
                                 torchController = torchController,
                                 modifier = Modifier.graphicsLayer {
@@ -385,7 +469,7 @@ fun WorkspaceScreen(
                                 page = page,
                                 cols = grid.columns.toInt(),
                                 rows = grid.rows.toInt(),
-                                showLabels = launcherState.settings.showHomeLabels,
+                                showLabels = launcherState.settings.showHomeLabels && !uiState.hideAllLabels,
                                 showDots = showDots,
                                 activeNotifPackages = activeNotifPackages,
                                 items = launcherState.homeItems.filter { it.pos.page.toInt() == page },
@@ -393,8 +477,12 @@ fun WorkspaceScreen(
                                 swipeUpMap = uiState.swipeUpMap,
                                 dragging = dragging,
                                 draggingDrawerApp = draggingDrawerApp,
+                                externalDragRootPos = if (externalDragActive) externalDragRootPos else null,
                                 directDragActive = directDragActive,
                                 editingWidgetId = uiState.editingWidgetId,
+                                onGridBoundsChanged = { bounds ->
+                                    if (page == pagerState.currentPage) onGridBoundsChanged(bounds)
+                                },
                                 onRemoveWidget = stateHolder::removeWidgetItem,
                                 onReaddWidget = { stale ->
                                     stateHolder.removeWidgetItem(stale)
@@ -494,6 +582,42 @@ fun WorkspaceScreen(
                     dockAnchors = dockAnchors,
                 )
             }
+
+            if (uiState.inLauncherBubbleEnabled && uiState.notificationAccessGranted && activeNotifCounts.isNotEmpty() && !isDraggingAny) {
+                InLauncherNotificationBubble(
+                    countsByPackage = activeNotifCounts,
+                    appsByKey = uiState.appsByKey,
+                    onLaunchApp = { entry -> stateHolder.launchApp(entry) },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .systemBarsPadding()
+                        .padding(top = 56.dp, end = 14.dp),
+                )
+            }
+
+            if (uiState.inLauncherAssistiveEnabled && rootSize.width > 0 && rootSize.height > 0 && !isDraggingAny) {
+                InLauncherAssistiveTouch(
+                    edgeRight = uiState.assistiveTouchEdgeRight,
+                    yFractionPercent = uiState.assistiveTouchYFractionPercent,
+                    containerWidthPx = rootSize.width.toFloat(),
+                    containerHeightPx = rootSize.height.toFloat(),
+                    onPositionChanged = stateHolder::setAssistiveTouchPosition,
+                    onAction = stateHolder::executeControlPanelAction,
+                    onRestart = stateHolder::triggerRestartLauncher,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        if (uiState.controlPanelOpen) {
+            ControlPanelSheet(
+                uiState = uiState,
+                stateHolder = stateHolder,
+                iconCache = iconCache,
+                appsManager = appsManager,
+                torchController = torchController,
+                onDismiss = { stateHolder.setControlPanelOpen(false) },
+            )
         }
 
         if (uiState.workspaceMenuOpen) {
@@ -537,6 +661,8 @@ fun WorkspaceScreen(
                 usageByKey = usageByKey,
                 iconCache = iconCache,
                 appsManager = appsManager,
+                showChromeInOpen = uiState.showFolderChromeInOpen,
+                hideAllLabels = uiState.hideAllLabels,
                 onDismiss = { stateHolder.openFolder(null) },
                 onRenameClick = { stateHolder.openRenameFolderDialog(openFolder) },
                 onToggleCover = { stateHolder.toggleFolderCoverMode(openFolder) },

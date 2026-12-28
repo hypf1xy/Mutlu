@@ -45,6 +45,14 @@ internal fun IconsSettingsPage(
     onBack: () -> Unit,
 ) {
     SettingsPageScaffold(stringResource(R.string.settings_icons), onBack) {
+        IconsLivePreviewRow(settings = settings, uiState = uiState)
+        SettingsGroupCard {
+            SwitchPref(
+                label = stringResource(R.string.pref_adaptive_normalize_icons),
+                checked = uiState.adaptiveNormalizeIcons,
+                onCheckedChange = stateHolder::setAdaptiveNormalizeIcons,
+            )
+        }
         SettingsGroupCard {
             HighlightableTarget("icons.shape", highlightedId, highlightNonce) {
                 Column {

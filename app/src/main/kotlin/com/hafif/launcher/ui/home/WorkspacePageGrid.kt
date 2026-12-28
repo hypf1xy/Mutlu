@@ -91,8 +91,10 @@ internal fun WorkspacePageGrid(
     swipeUpMap: Map<String, AppKey>,
     dragging: HomeItem?,
     draggingDrawerApp: AppCatalogEntry? = null,
+    externalDragRootPos: Offset? = null,
     directDragActive: Boolean,
     editingWidgetId: ULong?,
+    onGridBoundsChanged: (AnchorRect) -> Unit = {},
     onRemoveWidget: (HomeItem) -> Unit,
     onReaddWidget: (HomeItem) -> Unit,
     onShortcutClick: (ShortcutRef) -> Unit,
@@ -122,6 +124,7 @@ internal fun WorkspacePageGrid(
 
     // Sıfır BoxWithConstraints, sıfır onGloballyPositioned recomposition döngüsü!
     var gridSize by remember { mutableStateOf(IntSize.Zero) }
+    var gridBounds by remember { mutableStateOf<AnchorRect?>(null) }
     val anchorMap = remember { HashMap<ULong, AnchorRect>() }
     val dragPointerState = remember { mutableStateOf<Offset?>(null) }
     var hoveredCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -133,13 +136,21 @@ internal fun WorkspacePageGrid(
     val curCols by rememberUpdatedState(cols)
     val curRows by rememberUpdatedState(rows)
     val dragSlopPx = with(density) { 8.dp.toPx() }
+    val edgeTurnPx = with(density) { 28.dp.toPx() }
 
-    val isDraggingAny = dragging != null || draggingDrawerApp != null
+    val isDraggingAny = dragging != null || draggingDrawerApp != null || externalDragRootPos != null
     LaunchedEffect(isDraggingAny) {
         if (!isDraggingAny) {
             dragPointerState.value = null
             hoveredCell = null
         }
+    }
+
+    LaunchedEffect(externalDragRootPos, gridBounds, cols, rows) {
+        val rootPt = externalDragRootPos ?: return@LaunchedEffect
+        val (cell, edgeDir) = hitTestExternalDragCell(rootPt, gridBounds, cols, rows, edgeTurnPx)
+        hoveredCell = cell
+        if (edgeDir != 0) onEdgePageTurn(edgeDir)
     }
 
     fun pointToCell(pos: Offset): Pair<Int, Int> {
@@ -151,7 +162,13 @@ internal fun WorkspacePageGrid(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { gridSize = it },
+            .onSizeChanged { gridSize = it }
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInRoot()
+                val rect = AnchorRect(b.left, b.top, b.right, b.bottom)
+                gridBounds = rect
+                onGridBoundsChanged(rect)
+            },
     ) {
         if (gridSize.width > 0 && gridSize.height > 0) {
             val cellWidthDp = with(density) { cellWidthPx.toDp() }

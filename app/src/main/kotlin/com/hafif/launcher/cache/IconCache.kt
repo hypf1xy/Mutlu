@@ -63,6 +63,48 @@ internal fun hasTransparentBorderPixels(
     return false
 }
 
+/**
+ * Computes how much of an icon's outer ring is transparent (0f = fully opaque square, 1f = fully transparent edge).
+ */
+internal fun computeTransparentBorderRatio(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    alphaThreshold: Int = 240,
+): Float {
+    if (width <= 0 || height <= 0 || pixels.size < width * height) return 0f
+    var transparent = 0
+    var total = 0
+    for (x in 0 until width) {
+        total += 2
+        if (((pixels[x] ushr 24) and 0xFF) < alphaThreshold) transparent++
+        if (((pixels[(height - 1) * width + x] ushr 24) and 0xFF) < alphaThreshold) transparent++
+    }
+    for (y in 1 until (height - 1)) {
+        total += 2
+        if (((pixels[y * width] ushr 24) and 0xFF) < alphaThreshold) transparent++
+        if (((pixels[y * width + (width - 1)] ushr 24) and 0xFF) < alphaThreshold) transparent++
+    }
+    return if (total == 0) 0f else transparent.toFloat() / total.toFloat()
+}
+
+/**
+ * Returns safe-area inset fraction to apply inside an adaptive background.
+ * Avoids over-insetting icons that already have generous transparent margins.
+ */
+internal fun computeAdaptiveInsetFraction(
+    normalizeEnabled: Boolean,
+    hasTransparentBorder: Boolean,
+    transparentBorderRatio: Float,
+): Float {
+    if (!normalizeEnabled || !hasTransparentBorder) return 0f
+    return when {
+        transparentBorderRatio >= 0.85f -> 0.06f
+        transparentBorderRatio >= 0.45f -> 0.11f
+        else -> 0.15f
+    }
+}
+
 private class CachedIcon(val image: ImageBitmap, val bytes: Int)
 
 data class IconRenderConfig(
@@ -71,10 +113,12 @@ data class IconRenderConfig(
     val themedOverPack: Boolean = false,
     val themedBgColor: Int = 0xFFD3E3FD.toInt(),
     val themedFgColor: Int = 0xFF041E49.toInt(),
+    val adaptiveNormalizeIcons: Boolean = true,
     val iconPackPkg: String? = null,
 ) {
     val signature: String
         get() = "s${shape.ordinal}_t${if (themedIcons) 1 else 0}_o${if (themedOverPack) 1 else 0}_" +
+            "n${if (adaptiveNormalizeIcons) 1 else 0}_" +
             "${themedBgColor.toUInt().toString(16)}_${themedFgColor.toUInt().toString(16)}_" +
             (iconPackPkg?.hashCode() ?: 0).toUInt().toString(16)
 }
@@ -328,7 +372,11 @@ class IconCache(context: Context) {
 
         // 2. Doğrudan 3. parti ikon paketi eşleşmesi
         if (packDrawable != null) {
-            return drawSimpleDrawable(packDrawable, isArchived)
+            return if (config.adaptiveNormalizeIcons) {
+                normalizeLegacyDrawable(packDrawable, config, isArchived)
+            } else {
+                drawSimpleDrawable(packDrawable, isArchived)
+            }
         }
 
         // 3. Android 13+ monochrome temalı ikon
@@ -361,34 +409,47 @@ class IconCache(context: Context) {
 
         val fallback = systemDrawable ?: packDrawable
         return if (fallback != null) {
-            val raw = drawSimpleDrawable(fallback, isArchived = false)
-            val framed = if (hasTransparentBitmapBorder(raw)) {
-                val bg = createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
-                val bgCanvas = Canvas(bg)
-                bgCanvas.drawColor(if (config.themedIcons) config.themedBgColor else LEGACY_NEUTRAL_BG)
-                val pad = (iconPx * 0.14f)
-                val dst = RectF(pad, pad, iconPx - pad, iconPx - pad)
-                bgCanvas.drawBitmap(raw, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-                raw.recycle()
-                bg
-            } else {
-                raw
-            }
-            val masked = applyShapeMask(framed, config.shape, isArchived)
-            framed.recycle()
-            masked
+            normalizeLegacyDrawable(fallback, config, isArchived)
         } else {
             createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
         }
     }
 
-    private fun hasTransparentBitmapBorder(bitmap: Bitmap): Boolean {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w <= 0 || h <= 0) return false
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        return hasTransparentBorderPixels(pixels, w, h)
+    private fun normalizeLegacyDrawable(
+        drawable: Drawable,
+        config: IconRenderConfig,
+        isArchived: Boolean,
+    ): Bitmap {
+        val raw = drawSimpleDrawable(drawable, isArchived = false)
+        val w = raw.width
+        val h = raw.height
+        val pixels = if (w > 0 && h > 0) IntArray(w * h).also { raw.getPixels(it, 0, w, 0, 0, w, h) } else IntArray(0)
+        val hasBorder = hasTransparentBorderPixels(pixels, w, h)
+        val borderRatio = computeTransparentBorderRatio(pixels, w, h)
+        val insetFrac = computeAdaptiveInsetFraction(
+            normalizeEnabled = config.adaptiveNormalizeIcons,
+            hasTransparentBorder = hasBorder,
+            transparentBorderRatio = borderRatio,
+        )
+        val framed = if (config.adaptiveNormalizeIcons && hasBorder) {
+            val bg = createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
+            val bgCanvas = Canvas(bg)
+            bgCanvas.drawColor(if (config.themedIcons) config.themedBgColor else LEGACY_NEUTRAL_BG)
+            val pad = iconPx * insetFrac
+            val dst = RectF(pad, pad, iconPx - pad, iconPx - pad)
+            bgCanvas.drawBitmap(raw, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            raw.recycle()
+            bg
+        } else {
+            raw
+        }
+        val masked = if (config.adaptiveNormalizeIcons) {
+            applyShapeMask(framed, config.shape, isArchived)
+        } else {
+            applyShapeMask(framed, config.shape, isArchived)
+        }
+        framed.recycle()
+        return masked
     }
 
     private fun renderMonochrome(mono: Drawable, config: IconRenderConfig, isArchived: Boolean): Bitmap {

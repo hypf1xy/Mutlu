@@ -42,6 +42,7 @@ internal fun DrawerSettingsPage(
 ) {
     val dynamicActive = settings.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     SettingsPageScaffold(stringResource(R.string.settings_drawer), onBack) {
+        DrawerLivePreviewCard(settings = settings, uiState = uiState)
         SettingsGroupCard {
             HighlightableTarget("drawer.labels", highlightedId, highlightNonce) {
                 SwitchPref(
