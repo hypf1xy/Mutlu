@@ -20,3 +20,6 @@ build/
 core/target/
 *.so
 .DS_Store
+
+# Local agent tooling clones (third-party repos with their own .git)
+.agents/plugins/caveman/
