@@ -1,10 +1,10 @@
 name: Signed Release
 
+# Local signing is the release path (see RELEASE_CHECKLIST.md); the tag trigger
+# is disabled because CI signing secrets are not configured. Set the four
+# RELEASE_* secrets and restore the `push: tags: v*` trigger to enable CI signing.
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: write
