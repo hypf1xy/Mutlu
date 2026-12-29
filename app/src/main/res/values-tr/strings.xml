@@ -79,7 +79,7 @@
     <string name="pref_open_accessibility">Erişilebilirlik ayarlarını aç</string>
     <string name="pref_notifications_hint">Bildirim paneli açılamadı; aşağı kaydırmayı aramaya alabilir veya isteğe bağlı servisi açabilirsiniz.</string>
     <string name="about_body">Tamamen çevrimdışı, sıfır reklam, sıfır analitik, sıfır INTERNET izni. İnce Jetpack Compose (Material 3) kabuk ve Rust çekirdeği (JNI 0.22 + Postcard) ile sıfırdan geliştirilmiştir.</string>
-    <string name="about_version">Sürüm: 0.8.1 (GPL-3.0-or-later)</string>
+    <string name="about_version">Sürüm: 0.9.0 (GPL-3.0-or-later)</string>
     <string name="about_open_home_settings">Varsayılan ana ekran ayarını aç</string>
     <string name="back">Geri</string>
     <string name="drawer_suggested">Sık kullanılanlar</string>

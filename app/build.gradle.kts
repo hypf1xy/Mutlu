@@ -118,8 +118,8 @@ android {
         applicationId = "com.mutlu.launcher"
         minSdk = 29
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.8.1"
+        versionCode = 9
+        versionName = "0.9.0"
     }
 
     flavorDimensions += "edition"
@@ -244,7 +244,7 @@ androidComponents {
             abis.set(targetAbis)
             minSdkLevel.set(29)
             ndkVersionPin.set(ndkPin)
-            appVersionCode.set(android.defaultConfig.versionCode ?: 8)
+            appVersionCode.set(android.defaultConfig.versionCode ?: 9)
             outputDir.set(layout.buildDirectory.dir("generated/rustJniLibs/${variant.name}"))
         }
 

@@ -5,20 +5,24 @@
 [![Android](https://img.shields.io/badge/Android-10%2B%20(targetSdk%2037)-3DDC84.svg)](BASELINE.md)
 [![Offline](https://img.shields.io/badge/Network-No%20INTERNET-0F766E.svg)](PERMISSIONS.md)
 
-**A lightweight, fully offline Android home screen launcher built from scratch with Rust 2024 and Jetpack Compose (Material 3).**
+**A lightweight Android home screen launcher built from scratch with Rust 2024 and Jetpack Compose (Material 3).**
 
-*Türkçe özet:* **Mutlu**, sıfır reklam, sıfır izleyici ve sıfır `INTERNET` izni ile tamamen çevrimdışı çalışan; durumu ve aramayı **Rust 2024 (`postcard`)** çekirdeğinde, arayüzü ise ince bir **Jetpack Compose (Material 3)** kabuğunda yürüten hafif bir Android ana ekran (launcher) uygulamasıdır.
+Two editions ship from the same codebase:
+- **Offline (`offline`, default, `com.mutlu.launcher`):** zero `INTERNET` permission, fully local.
+- **Extended (`extended`, opt-in, `com.mutlu.launcher.extended`):** adds opt-in GitHub update checks, Open-Meteo weather, media controls, loopback-only MCP, and system-wide overlays. All connected/overlay features are off by default.
+
+*Türkçe özet:* **Mutlu**, varsayılan `offline` sürümde sıfır `INTERNET` izni ile tamamen çevrimdışı çalışan; durumu ve aramayı **Rust 2024 (`postcard`)** çekirdeğinde, arayüzü ise ince bir **Jetpack Compose (Material 3)** kabuğunda yürüten hafif bir Android ana ekran (launcher) uygulamasıdır. İsteğe bağlı `extended` sürümü bağlantılı özellikleri ve sistem kaplamalarını açık onayla sunar.
 
 ---
 
 ## Install / Kurulum
-1. Download the latest APK for **`arm64-v8a`** (Android 10+ / API 29+) from [GitHub Releases](https://github.com/hypf1xy/mutlu/releases).
+1. Download the latest APK for **`arm64-v8a`** (Android 10+ / API 29+) from [GitHub Releases](https://github.com/hypf1xy/mutlu/releases): `Mutlu-v0.9.0-arm64-v8a.apk` for `offline`, or `Mutlu-Extended-v0.9.0-arm64-v8a.apk` for `extended`.
 2. Install the APK and open **Mutlu** → tap **"Set as default home"** (*Varsayılan ana ekran yap*) or choose it in Android's **Default Home app** settings.
 3. **Upgrading from debug-signed `v0.8.0-preview`:** Release-signed builds cannot be installed directly over the debug-signed `v0.8.0-preview` package (`com.mutlu.launcher.preview` vs `com.mutlu.launcher`). Export a `.lcfg` v2 backup first, install the new build, and import your `.lcfg` file.
 4. Always verify the APK `SHA-256` against `SHA256SUMS.txt` attached to each release.
 
 ## Privacy & Permissions / Gizlilik ve İzinler
-Mutlu never requests `INTERNET`, `QUERY_ALL_PACKAGES`, `READ_MEDIA_IMAGES`, `REQUEST_INSTALL_PACKAGES`, or `CAMERA`.
+The default `offline` edition never requests `INTERNET`. Both editions never request `QUERY_ALL_PACKAGES`, `READ_MEDIA_IMAGES`, `REQUEST_INSTALL_PACKAGES`, `CAMERA`, or location permissions. The opt-in `extended` edition adds only the permissions listed in [`PERMISSIONS.md`](PERMISSIONS.md) (including `INTERNET`, foreground services, and opt-in `SYSTEM_ALERT_WINDOW` for system overlays).
 
 | Permission / Service | Purpose | Required? | Data / Content Read |
 | :--- | :--- | :--- | :--- |

@@ -67,7 +67,7 @@ internal class HttpsUrlConnectionFetcher(
             instanceFollowRedirects = false
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
-            setRequestProperty("User-Agent", "MutluLauncher-Extended/0.8.1")
+            setRequestProperty("User-Agent", "MutluLauncher-Extended/0.9.0")
             for ((k, v) in headers) {
                 setRequestProperty(k, v)
             }

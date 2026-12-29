@@ -79,7 +79,7 @@
     <string name="pref_open_accessibility">Open accessibility settings</string>
     <string name="pref_notifications_hint">Could not expand notifications; switch swipe-down to search or enable the optional service.</string>
     <string name="about_body">Fully offline, zero ads, zero analytics, zero INTERNET permission. Built from scratch with a thin Jetpack Compose (Material 3) shell and a Rust core (JNI 0.22 + Postcard).</string>
-    <string name="about_version">Version: 0.8.1 (GPL-3.0-or-later)</string>
+    <string name="about_version">Version: 0.9.0 (GPL-3.0-or-later)</string>
     <string name="about_open_home_settings">Open default home settings</string>
     <string name="back">Back</string>
     <string name="drawer_suggested">Suggested</string>

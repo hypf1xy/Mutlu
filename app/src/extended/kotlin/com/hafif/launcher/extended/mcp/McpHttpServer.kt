@@ -26,7 +26,7 @@ internal class McpHttpServer(
     private val bindHost: String = LOOPBACK_HOST,
     private val requestedPort: Int = ExtendedPreferences.DEFAULT_MCP_PORT,
     private val allowEphemeralPortForTests: Boolean = false,
-    private val serverVersion: String = "0.8.1",
+    private val serverVersion: String = "0.9.0",
 ) {
     private val running = AtomicBoolean(false)
 
