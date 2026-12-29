@@ -15,6 +15,8 @@ import com.hafif.launcher.extended.core.TokenVault
 import com.hafif.launcher.extended.mcp.McpServerController
 import com.hafif.launcher.extended.mcp.McpToolDispatcher
 import com.hafif.launcher.extended.media.ExtendedMediaController
+import com.hafif.launcher.extended.overlay.AndroidOverlayPlatform
+import com.hafif.launcher.extended.overlay.OverlayController
 import com.hafif.launcher.extended.ui.AboutExtendedSection
 import com.hafif.launcher.extended.ui.AtAGlanceWeatherPill
 import com.hafif.launcher.extended.ui.ConnectedEntryCard
@@ -22,6 +24,7 @@ import com.hafif.launcher.extended.ui.ControlPanelMediaCard
 import com.hafif.launcher.extended.ui.ControlPanelWeatherCard
 import com.hafif.launcher.extended.ui.DynamicIslandMediaStrip
 import com.hafif.launcher.extended.ui.SettingsConnectedScreen as ExtendedSettingsConnectedScreen
+import com.hafif.launcher.extended.ui.SystemOverlaySettingsCard
 import com.hafif.launcher.extended.update.UpdateCheckerController
 import com.hafif.launcher.extended.weather.WeatherRepository
 import java.io.File
@@ -34,6 +37,7 @@ internal class RealExtendedFeatureProvider : ExtendedFeatureProvider {
     private var weatherRepo: WeatherRepository? = null
     private var mediaController: ExtendedMediaController? = null
     private var mcpController: McpServerController? = null
+    private var overlayController: OverlayController? = null
 
     override fun initialize(
         context: Context,
@@ -59,19 +63,23 @@ internal class RealExtendedFeatureProvider : ExtendedFeatureProvider {
             onExternalSnapshot = onExternalSnapshot,
         )
         val mcp = McpServerController(appCtx, prefs, dispatcher)
+        val overlay = OverlayController(prefs, AndroidOverlayPlatform(appCtx))
 
         updateController = upd
         weatherRepo = weather
         mediaController = media
         mcpController = mcp
+        overlayController = overlay
     }
 
     override fun onResume() {
         weatherRepo?.refreshIfStale()
         mediaController?.onResume()
+        overlayController?.onResume()
     }
 
     override fun shutdown() {
+        overlayController?.shutdown()
         mediaController?.shutdown()
         updateController?.shutdown()
         mcpController?.shutdown()
@@ -112,6 +120,12 @@ internal class RealExtendedFeatureProvider : ExtendedFeatureProvider {
         val media = mediaController ?: return
         val mcp = mcpController ?: return
         ExtendedSettingsConnectedScreen(upd, weather, media, mcp, onBack)
+    }
+
+    @Composable
+    override fun SystemOverlaySettingsSection(modifier: Modifier) {
+        val controller = overlayController ?: return
+        SystemOverlaySettingsCard(controller, modifier)
     }
 
     @Composable

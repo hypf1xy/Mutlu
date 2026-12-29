@@ -120,7 +120,8 @@ internal class ExtendedMediaController(
         if (prefs.mediaPlayerEnabled) {
             refreshSessions()
         } else {
-            _state.value = _state.value.copy(
+            clearAndUnregister()
+            _state.value = MediaPlayerUiState(
                 enabled = false,
                 hasNotificationPermission = NotificationDotService.isPermissionGranted(context),
             )

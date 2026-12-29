@@ -16,8 +16,17 @@ class NotificationDotService : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private val syncRunnable = Runnable { syncActiveNow() }
 
+    override fun onCreate() {
+        super.onCreate()
+        serviceInstance = this
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
+        scheduleSync()
+    }
+
+    internal fun requestSync() {
         scheduleSync()
     }
 
@@ -80,12 +89,22 @@ class NotificationDotService : NotificationListenerService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(syncRunnable)
+        if (serviceInstance === this) serviceInstance = null
         super.onDestroy()
     }
 
     companion object {
         @Volatile
-        private var countingEnabled: Boolean = true
+        private var serviceInstance: NotificationDotService? = null
+
+        @Volatile
+        private var launcherCountingEnabled: Boolean = true
+
+        @Volatile
+        private var overlayCountingEnabled: Boolean = false
+
+        private val countingEnabled: Boolean
+            get() = launcherCountingEnabled || overlayCountingEnabled
 
         private val _activePackageCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
         val activePackageCounts: StateFlow<Map<String, Int>> = _activePackageCounts.asStateFlow()
@@ -94,11 +113,35 @@ class NotificationDotService : NotificationListenerService() {
         val activePackages: StateFlow<Set<String>> = _activePackages.asStateFlow()
 
         fun setCountingEnabled(enabled: Boolean) {
-            countingEnabled = enabled
-            if (!enabled) {
+            val wasEnabled = countingEnabled
+            launcherCountingEnabled = enabled
+            handleCountingTransition(wasEnabled)
+        }
+
+        /** Keeps package counts flowing for system overlays even when launcher badges are off. */
+        fun setOverlayCountingEnabled(enabled: Boolean) {
+            val wasEnabled = countingEnabled
+            overlayCountingEnabled = enabled
+            handleCountingTransition(wasEnabled)
+        }
+
+        private fun handleCountingTransition(wasEnabled: Boolean) {
+            val nowEnabled = countingEnabled
+            if (!nowEnabled) {
                 _activePackageCounts.value = emptyMap()
                 _activePackages.value = emptySet()
+            } else if (!wasEnabled) {
+                serviceInstance?.requestSync()
             }
+        }
+
+        internal fun isCountingActiveForTest(): Boolean = countingEnabled
+
+        internal fun resetCountingStateForTest() {
+            launcherCountingEnabled = true
+            overlayCountingEnabled = false
+            _activePackageCounts.value = emptyMap()
+            _activePackages.value = emptySet()
         }
 
         internal fun diffNotificationCounts(

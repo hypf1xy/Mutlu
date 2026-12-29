@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hafif.launcher.R
+import com.hafif.launcher.extended.LocalExtendedFeatureProvider
 import com.hafif.launcher.extended.mcp.McpServerController
 import com.hafif.launcher.extended.media.ExtendedMediaController
 import com.hafif.launcher.extended.update.UpdateCheckerController
@@ -331,6 +332,9 @@ internal fun SettingsConnectedScreen(
                 Text(stringResource(R.string.ext_mcp_copy_endpoint))
             }
         }
+
+        // 5. System-wide overlays (opt-in, default off)
+        LocalExtendedFeatureProvider.current.SystemOverlaySettingsSection(Modifier.fillMaxWidth())
     }
 
     if (showMcpConsent) {

@@ -68,6 +68,8 @@ import com.hafif.launcher.di.AppContainer
 import com.hafif.launcher.extended.LocalExtendedFeatureProvider
 import com.hafif.launcher.platform.CrashRecorder
 import com.hafif.launcher.platform.GestureAction
+import com.hafif.launcher.platform.LauncherAction
+import com.hafif.launcher.platform.LauncherActionDispatcher
 import com.hafif.launcher.platform.LocaleHelper
 import com.hafif.launcher.platform.NotificationDotService
 import com.hafif.launcher.platform.NotificationBadgeMode
@@ -133,7 +135,20 @@ class MainActivity : ComponentActivity() {
                 stateHolder.onHomeIntent()
             }
             stateHolder.onPinItemIntent(intent)
+            handleLauncherActionIntent(intent)
         }
+    }
+
+    private fun handleLauncherActionIntent(intent: Intent?) {
+        val action = LauncherActionDispatcher.parse(intent) ?: return
+        if (action == LauncherAction.Restart) {
+            stateHolder.triggerRestartLauncher()
+        } else {
+            LauncherActionDispatcher.toGestureAction(action)?.let { gesture ->
+                stateHolder.executeControlPanelAction(gesture)
+            }
+        }
+        LauncherActionDispatcher.markConsumed(intent)
     }
 
     @OptIn(ExperimentalFoundationApi::class)
@@ -160,6 +175,7 @@ class MainActivity : ComponentActivity() {
         )
         stateHolder.initialize()
         stateHolder.onPinItemIntent(intent)
+        handleLauncherActionIntent(intent)
         container.extendedFeatures.initialize(
             context = applicationContext,
             coordinator = container.rustCore.txCoordinator,

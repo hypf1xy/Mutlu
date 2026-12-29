@@ -86,4 +86,31 @@
     <string name="ext_mcp_notif_body">Dinlenen adres: 127.0.0.1:%1$d (yalnızca yerel)</string>
     <string name="ext_mcp_stop">Durdur</string>
     <string name="ext_mcp_snippet_label">Streamable HTTP (2025-03-26) uç noktası</string>
+
+    <!-- System overlays (extended only, opt-in, default off) -->
+    <string name="ext_overlay_title">Sistem Kaplamaları</string>
+    <string name="ext_overlay_privacy_note">Diğer uygulamaların üzerinde isteğe bağlı kaplamalar için Android \"Diğer uygulamaların üzerinde göster\" izni ve Durdur düğmeli kalıcı bildirim gerekir. Bildirim başlıkları, mesaj metinleri ve ekran içeriği asla okunmaz; sayı rozetleri yalnızca paket sayılarını kullanır.</string>
+    <string name="ext_overlay_dynamic_island">Dynamic Island (üst orta)</string>
+    <string name="ext_overlay_assistive_touch">Assistive Touch (sürüklenebilir kenar düğmesi)</string>
+    <string name="ext_overlay_notification_bubble">Bildirim Baloncuğu (yalnızca sayı)</string>
+    <string name="ext_overlay_status_active">Etkin kaplamalar: %1$s</string>
+    <string name="ext_overlay_status_stopped">Sistem kaplamaları kapalı (varsayılan)</string>
+    <string name="ext_overlay_perm_required">Kaplama izni gerekli. Kaplamaları göstermek için \"Diğer uygulamaların üzerinde göster\" iznini verin.</string>
+    <string name="ext_overlay_open_permission">Kaplama iznini aç</string>
+    <string name="ext_overlay_stop">Kaplamaları durdur</string>
+    <string name="ext_overlay_consent_title">Sistem kaplamaları açılsın mı?</string>
+    <string name="ext_overlay_consent_body">Mutlu seçilen kaplamaları Android \"Diğer uygulamaların üzerinde göster\" izniyle diğer uygulamaların üzerinde gösterir ve Durdur düğmeli kalıcı bir bildirim tutar. Bildirim başlıkları, mesaj içerikleri ve ekran içeriği asla okunmaz. Sayı rozeti yalnızca paket sayılarını kullanır; kompakt medya şeridi yalnızca Medya Oynatıcı ve Bildirim Erişimi açıkken görünür.</string>
+    <string name="ext_overlay_consent_confirm">Kabul Et ve Devam Et</string>
+    <string name="ext_overlay_consent_cancel">İptal</string>
+    <string name="ext_overlay_notif_channel">Sistem Kaplamaları</string>
+    <string name="ext_overlay_notif_title">Mutlu sistem kaplamaları etkin</string>
+    <string name="ext_overlay_notif_body">Etkin: %1$s</string>
+    <string name="ext_overlay_notif_body_none">Etkin: yok</string>
+    <string name="ext_overlay_stop_action">Durdur</string>
+    <string name="ext_overlay_surface_island">Dynamic Island</string>
+    <string name="ext_overlay_surface_assistive">Assistive Touch</string>
+    <string name="ext_overlay_surface_bubble">Bildirim Baloncuğu</string>
+    <string name="ext_overlay_listener_needed">Yalnızca sayı gösteren bildirim baloncukları için Bildirim Erişimi verin.</string>
+    <string name="ext_overlay_open_listener">Bildirim Erişimini Aç</string>
+    <string name="ext_overlay_start_failed">Kaplama hizmeti başlatılamadı. Başlatıcıdan yeniden deneyin.</string>
 </resources>

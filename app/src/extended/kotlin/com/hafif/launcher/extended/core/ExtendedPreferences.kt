@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import com.hafif.launcher.extended.overlay.OverlayEdge
+import com.hafif.launcher.extended.overlay.OverlayGeometry
+import com.hafif.launcher.extended.overlay.OverlayPosition
+import com.hafif.launcher.extended.overlay.OverlayToggles
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -245,9 +249,85 @@ internal class ExtendedPreferences(
             store.putInt("mcp_port", value)
         }
 
+    // Device-local system overlay preferences (never exported in .lcfg backups).
+    var overlayConsentGiven: Boolean
+        get() = store.getBoolean(KEY_OVERLAY_CONSENT, false)
+        set(value) = store.putBoolean(KEY_OVERLAY_CONSENT, value)
+
+    var overlayDynamicIslandEnabled: Boolean
+        get() = store.getBoolean(KEY_OVERLAY_DYNAMIC_ISLAND, false)
+        set(value) = store.putBoolean(KEY_OVERLAY_DYNAMIC_ISLAND, value)
+
+    var overlayAssistiveTouchEnabled: Boolean
+        get() = store.getBoolean(KEY_OVERLAY_ASSISTIVE_TOUCH, false)
+        set(value) = store.putBoolean(KEY_OVERLAY_ASSISTIVE_TOUCH, value)
+
+    var overlayNotificationBubbleEnabled: Boolean
+        get() = store.getBoolean(KEY_OVERLAY_NOTIFICATION_BUBBLE, false)
+        set(value) = store.putBoolean(KEY_OVERLAY_NOTIFICATION_BUBBLE, value)
+
+    var overlayAssistiveEdge: OverlayEdge
+        get() = OverlayEdge.fromStorage(store.getString(KEY_OVERLAY_ASSISTIVE_EDGE))
+        set(value) = store.putString(KEY_OVERLAY_ASSISTIVE_EDGE, value.storageValue())
+
+    var overlayAssistiveYPercent: Int
+        get() = OverlayGeometry.clampYPercent(
+            store.getInt(KEY_OVERLAY_ASSISTIVE_Y_PERCENT, OverlayGeometry.DEFAULT_Y_PERCENT),
+        )
+        set(value) = store.putInt(KEY_OVERLAY_ASSISTIVE_Y_PERCENT, OverlayGeometry.clampYPercent(value))
+
+    var overlayBubbleEdge: OverlayEdge
+        get() = OverlayEdge.fromStorage(store.getString(KEY_OVERLAY_BUBBLE_EDGE))
+        set(value) = store.putString(KEY_OVERLAY_BUBBLE_EDGE, value.storageValue())
+
+    var overlayBubbleYPercent: Int
+        get() = OverlayGeometry.clampYPercent(
+            store.getInt(KEY_OVERLAY_BUBBLE_Y_PERCENT, OverlayGeometry.DEFAULT_BUBBLE_Y_PERCENT),
+        )
+        set(value) = store.putInt(KEY_OVERLAY_BUBBLE_Y_PERCENT, OverlayGeometry.clampYPercent(value))
+
+    var overlayToggles: OverlayToggles
+        get() = OverlayToggles(
+            dynamicIsland = overlayDynamicIslandEnabled,
+            assistiveTouch = overlayAssistiveTouchEnabled,
+            notificationBubble = overlayNotificationBubbleEnabled,
+        )
+        set(value) {
+            overlayDynamicIslandEnabled = value.dynamicIsland
+            overlayAssistiveTouchEnabled = value.assistiveTouch
+            overlayNotificationBubbleEnabled = value.notificationBubble
+        }
+
+    fun overlayAssistivePosition(): OverlayPosition =
+        OverlayGeometry.sanitize(OverlayPosition(overlayAssistiveEdge, overlayAssistiveYPercent))
+
+    fun setOverlayAssistivePosition(position: OverlayPosition) {
+        val safe = OverlayGeometry.sanitize(position)
+        overlayAssistiveEdge = safe.edge
+        overlayAssistiveYPercent = safe.yFractionPercent
+    }
+
+    fun overlayBubblePosition(): OverlayPosition =
+        OverlayGeometry.sanitize(OverlayPosition(overlayBubbleEdge, overlayBubbleYPercent))
+
+    fun setOverlayBubblePosition(position: OverlayPosition) {
+        val safe = OverlayGeometry.sanitize(position)
+        overlayBubbleEdge = safe.edge
+        overlayBubbleYPercent = safe.yFractionPercent
+    }
+
     companion object {
         const val DEFAULT_MCP_PORT = 47821
         const val MIN_MCP_PORT = 1024
         const val MAX_MCP_PORT = 65535
+
+        const val KEY_OVERLAY_CONSENT = "overlay_consent_given"
+        const val KEY_OVERLAY_DYNAMIC_ISLAND = "overlay_dynamic_island_enabled"
+        const val KEY_OVERLAY_ASSISTIVE_TOUCH = "overlay_assistive_touch_enabled"
+        const val KEY_OVERLAY_NOTIFICATION_BUBBLE = "overlay_notification_bubble_enabled"
+        const val KEY_OVERLAY_ASSISTIVE_EDGE = "overlay_assistive_edge"
+        const val KEY_OVERLAY_ASSISTIVE_Y_PERCENT = "overlay_assistive_y_percent"
+        const val KEY_OVERLAY_BUBBLE_EDGE = "overlay_bubble_edge"
+        const val KEY_OVERLAY_BUBBLE_Y_PERCENT = "overlay_bubble_y_percent"
     }
 }

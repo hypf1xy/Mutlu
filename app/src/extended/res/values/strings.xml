@@ -86,4 +86,31 @@
     <string name="ext_mcp_notif_body">Listening on 127.0.0.1:%1$d (loopback only)</string>
     <string name="ext_mcp_stop">Stop</string>
     <string name="ext_mcp_snippet_label">Streamable HTTP (2025-03-26) endpoint</string>
+
+    <!-- System overlays (extended only, opt-in, default off) -->
+    <string name="ext_overlay_title">System Overlays</string>
+    <string name="ext_overlay_privacy_note">Opt-in overlays above other apps require Android \"Display over other apps\" permission and a persistent notification with a Stop button. Notification titles, message text, and screen content are never read; count badges use package counts only.</string>
+    <string name="ext_overlay_dynamic_island">Dynamic Island (top center)</string>
+    <string name="ext_overlay_assistive_touch">Assistive Touch (draggable edge button)</string>
+    <string name="ext_overlay_notification_bubble">Notification Bubble (count-only)</string>
+    <string name="ext_overlay_status_active">Active overlays: %1$s</string>
+    <string name="ext_overlay_status_stopped">System overlays are off (default)</string>
+    <string name="ext_overlay_perm_required">Overlay permission is required. Grant \"Display over other apps\" to show overlays.</string>
+    <string name="ext_overlay_open_permission">Open overlay permission</string>
+    <string name="ext_overlay_stop">Stop overlays</string>
+    <string name="ext_overlay_consent_title">Enable system overlays?</string>
+    <string name="ext_overlay_consent_body">Mutlu will show the selected overlays above other apps using Android\'s \"Display over other apps\" permission and keep a persistent notification with a Stop button. Notification titles, message content, and screen content are never read. The count badge uses package counts only, and the compact media strip appears only when Media Player and Notification Access are enabled.</string>
+    <string name="ext_overlay_consent_confirm">Agree &amp; Continue</string>
+    <string name="ext_overlay_consent_cancel">Cancel</string>
+    <string name="ext_overlay_notif_channel">System Overlays</string>
+    <string name="ext_overlay_notif_title">Mutlu system overlays active</string>
+    <string name="ext_overlay_notif_body">Active: %1$s</string>
+    <string name="ext_overlay_notif_body_none">Active: none</string>
+    <string name="ext_overlay_stop_action">Stop</string>
+    <string name="ext_overlay_surface_island">Dynamic Island</string>
+    <string name="ext_overlay_surface_assistive">Assistive Touch</string>
+    <string name="ext_overlay_surface_bubble">Notification Bubble</string>
+    <string name="ext_overlay_listener_needed">Grant Notification Access to show count-only notification bubbles.</string>
+    <string name="ext_overlay_open_listener">Open Notification Access</string>
+    <string name="ext_overlay_start_failed">Could not start the overlay service. Try again from the launcher.</string>
 </resources>

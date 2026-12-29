@@ -38,6 +38,9 @@ internal interface ExtendedFeatureProvider {
     fun SettingsConnectedScreen(onBack: () -> Unit)
 
     @Composable
+    fun SystemOverlaySettingsSection(modifier: Modifier)
+
+    @Composable
     fun SettingsAboutExtendedSection()
 }
 
@@ -69,6 +72,9 @@ internal object NoOpExtendedFeatureProvider : ExtendedFeatureProvider {
 
     @Composable
     override fun SettingsConnectedScreen(onBack: () -> Unit) = Unit
+
+    @Composable
+    override fun SystemOverlaySettingsSection(modifier: Modifier) = Unit
 
     @Composable
     override fun SettingsAboutExtendedSection() = Unit
